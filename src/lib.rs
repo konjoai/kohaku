@@ -12,6 +12,9 @@ pub mod adaptive_decay;
 pub mod interference_detection;
 pub mod memory_clustering;
 pub mod memory_coalescence;
+pub mod cross_modal_encoding;
+pub mod selective_persistence;
+pub mod query_refinement;
 
 pub use hypervector::Hypervector;
 pub use quantization::{QuantizationScheme, QuantizedVector};
@@ -26,3 +29,6 @@ pub use adaptive_decay::{AdaptiveDecayScheduler, RecallEvent, DecayStats};
 pub use interference_detection::InterferenceDetector;
 pub use memory_clustering::HierarchicalMemoryClustering;
 pub use memory_coalescence::{MemoryCoalescence, CoalescenceEvent, CoalescenceStats};
+pub use cross_modal_encoding::{CrossModalEncoding, ModalityProjection, AlignmentScore};
+pub use selective_persistence::{SelectivePersistence, PersistenceStrategy, StorageMetrics};
+pub use query_refinement::{QueryRefinement, RefinementStep, RefinementStats};

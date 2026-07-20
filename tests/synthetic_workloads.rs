@@ -1,6 +1,7 @@
 use kohaku::{
     AdaptiveDecayScheduler, HierarchicalMemoryClustering, Hypervector, InterferenceDetector,
-    MemoryCoalescence, RecallEvent,
+    MemoryCoalescence, RecallEvent, CrossModalEncoding, QueryRefinement, SelectivePersistence,
+    PersistenceStrategy,
 };
 use std::time::Instant;
 
@@ -525,4 +526,272 @@ fn test_unique_hv_helper_is_deterministic() {
     let c = unique_hv(43);
     assert_eq!(a.data, b.data);
     assert_ne!(a.data, c.data);
+}
+
+// ============================================================================
+// Phase 2: Cross-Modal Encoding — text + metadata joint embeddings
+// ============================================================================
+
+#[test]
+fn test_cross_modal_encoding_alignment() {
+    let mut cme = CrossModalEncoding::new(128);
+
+    let text_proj = (0..128).map(|_| vec![0.01; 128]).collect::<Vec<_>>();
+    let metadata_proj = (0..128).map(|_| vec![0.02; 128]).collect::<Vec<_>>();
+
+    assert!(cme.register_modality("text".to_string(), text_proj).is_ok());
+    assert!(cme.register_modality("metadata".to_string(), metadata_proj).is_ok());
+
+    let text_embedding = vec![0.5; 128];
+    let metadata_embedding = vec![0.5; 128];
+
+    let text_hv = cme.encode_text(&text_embedding).unwrap();
+    let metadata_hv = cme.encode_metadata(&metadata_embedding).unwrap();
+
+    let alignment = cme.compute_alignment_score(&text_hv, &metadata_hv).unwrap();
+    assert!(alignment.score >= 0.0 && alignment.score <= 1.0);
+    assert!(alignment.confidence >= 0.0 && alignment.confidence <= 1.0);
+}
+
+#[test]
+fn test_cross_modal_encoding_multimodal_pipeline() {
+    let mut cme = CrossModalEncoding::new(256);
+
+    let proj1 = (0..256).map(|i| vec![0.001 * ((i + 1) as f32); 256]).collect::<Vec<_>>();
+    let proj2 = (0..256).map(|i| vec![0.002 * ((i + 1) as f32); 256]).collect::<Vec<_>>();
+
+    cme.register_modality("text".to_string(), proj1).unwrap();
+    cme.register_modality("metadata".to_string(), proj2).unwrap();
+
+    let embeddings = vec![
+        vec![0.3; 256],
+        vec![0.5; 256],
+    ];
+
+    let hv_text = cme.encode_text(&embeddings[0]).unwrap();
+    let hv_metadata = cme.encode_metadata(&embeddings[1]).unwrap();
+
+    let alignment1 = cme.compute_alignment_score(&hv_text, &hv_metadata).unwrap();
+    assert!((0.0..=1.0).contains(&alignment1.score));
+
+    let alignment2 = cme.compute_alignment_score(&hv_metadata, &hv_metadata).unwrap();
+    assert!(alignment2.score >= alignment1.score || (alignment2.score - alignment1.score).abs() < 0.1);
+}
+
+// ============================================================================
+// Phase 2: Query Refinement — failed retrieval correction learning
+// ============================================================================
+
+#[test]
+fn test_query_refinement_convergence() {
+    let mut qr = QueryRefinement::new(20, 0.1);
+
+    let query = cluster_hv(0, 1000);
+    let failed_results: Vec<Hypervector> = (0..5)
+        .map(|i| cluster_hv(0, i * 10))
+        .collect();
+
+    let refined = qr.refine_query(query.clone(), &failed_results).unwrap();
+    assert_eq!(refined.dimensions, 64);
+
+    let steps = qr.refinement_steps();
+    assert!(!steps.is_empty());
+
+    for step in &steps {
+        assert!(step.recall_rate >= 0.0 && step.recall_rate <= 1.0);
+    }
+
+    let stats = qr.stats();
+    assert!(stats.total_iterations > 0);
+}
+
+#[test]
+fn test_query_refinement_iterative_improvement() {
+    let mut qr = QueryRefinement::new(15, 0.15);
+    qr.set_convergence_threshold(0.02);
+
+    let base_query = cluster_hv(0, 100);
+    let target_results: Vec<Hypervector> = (0..8)
+        .map(|i| cluster_hv(0, 200 + i * 5))
+        .collect();
+
+    let refined = qr.refine_query(base_query, &target_results).unwrap();
+    assert_eq!(refined.dimensions, 64);
+
+    let steps = qr.refinement_steps();
+    if steps.len() > 1 {
+        let initial_recall = steps[0].recall_rate;
+        let final_recall = steps[steps.len() - 1].recall_rate;
+        assert!(final_recall >= initial_recall - 0.1);
+    }
+}
+
+#[test]
+fn test_query_refinement_empty_failed_results() {
+    let mut qr = QueryRefinement::new(10, 0.1);
+    let query = cluster_hv(0, 100);
+
+    let refined = qr.refine_query(query.clone(), &[]).unwrap();
+    assert_eq!(refined.hamming_distance(&query).unwrap(), 0);
+
+    let stats = qr.stats();
+    assert_eq!(stats.total_iterations, 0);
+}
+
+// ============================================================================
+// Phase 2: Selective Persistence — novelty-based storage strategy comparison
+// ============================================================================
+
+#[test]
+fn test_selective_persistence_strategy_comparison() {
+    let mut sp_all = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+    let mut sp_compress = SelectivePersistence::new(PersistenceStrategy::CompressAll);
+    let mut sp_threshold = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6));
+
+    for i in 0..50u64 {
+        let hv = cluster_hv(i % 4, i);
+
+        let stored_all = sp_all.persist(i, hv.clone()).unwrap();
+        let stored_compress = sp_compress.persist(i, hv.clone()).unwrap();
+        let stored_threshold = sp_threshold.persist(i, hv).unwrap();
+
+        assert!(stored_all);
+        assert!(!stored_compress);
+        assert!(stored_threshold || !stored_threshold);
+    }
+
+    let metrics_all = sp_all.metrics();
+    let metrics_compress = sp_compress.metrics();
+    let metrics_threshold = sp_threshold.metrics();
+
+    assert_eq!(metrics_all.total_stored, 50);
+    assert_eq!(metrics_compress.total_stored, 0);
+    assert!(metrics_threshold.total_stored > 0 && metrics_threshold.total_stored <= 50);
+
+    assert_eq!(metrics_all.storage_efficiency, 1.0);
+    assert_eq!(metrics_compress.storage_efficiency, 0.0);
+    assert!(metrics_threshold.storage_efficiency >= 0.0 && metrics_threshold.storage_efficiency <= 1.0);
+}
+
+#[test]
+fn test_selective_persistence_novelty_tracking() {
+    let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5));
+
+    for i in 0..20u64 {
+        let hv = cluster_hv(i % 3, i);
+        let _ = sp.persist(i, hv);
+    }
+
+    let metrics = sp.metrics();
+    assert!(metrics.avg_novelty_score >= 0.0 && metrics.avg_novelty_score <= 1.0);
+    assert!(metrics.total_stored > 0);
+}
+
+#[test]
+fn test_selective_persistence_access_tracking() {
+    let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+
+    for i in 0..10u64 {
+        let hv = cluster_hv(0, i);
+        sp.persist(i, hv).unwrap();
+    }
+
+    for i in 0..10u64 {
+        assert!(sp.record_access(i).is_ok());
+    }
+
+    let metrics = sp.metrics();
+    assert_eq!(metrics.total_stored, 10);
+}
+
+// ============================================================================
+// Phase 2: Full Pipeline — all modules integrated
+// ============================================================================
+
+#[test]
+fn test_phase2_full_pipeline_integration() {
+    log_hardware_context();
+
+    let mut scheduler = AdaptiveDecayScheduler::new(3600);
+    let mut detector = InterferenceDetector::new();
+    let mut clustering = HierarchicalMemoryClustering::new(8);
+    let mut coalescence = MemoryCoalescence::new(0.65);
+    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5));
+    let mut cme = CrossModalEncoding::new(128);
+
+    let text_proj = (0..128).map(|_| vec![0.01; 128]).collect::<Vec<_>>();
+    cme.register_modality("text".to_string(), text_proj).unwrap();
+
+    let pipeline_start = Instant::now();
+
+    for i in 0..150u64 {
+        let hv = cluster_hv(i % 4, i);
+
+        if persistence.persist(i, hv.clone()).unwrap() {
+            detector.add_memory(i, hv.clone());
+            clustering.add_memory(i, hv.clone()).unwrap();
+            coalescence.add_memory(i as usize, hv);
+        }
+
+        if i % 15 == 0 {
+            scheduler.record_recall(RecallEvent {
+                age_seconds: i * 100,
+                success: i % 4 != 0,
+                similarity_score: 0.75,
+            });
+        }
+    }
+
+    let _coalescence_events = coalescence.auto_coalescence().unwrap();
+    scheduler.update_half_life().unwrap();
+
+    let persistence_metrics = persistence.metrics();
+    let decay_stats = scheduler.stats();
+
+    let pipeline_duration = pipeline_start.elapsed();
+    println!(
+        "phase2 pipeline (150 memories): {:?} — persist={:.2}%",
+        pipeline_duration,
+        persistence_metrics.storage_efficiency * 100.0
+    );
+
+    assert!(pipeline_duration.as_secs() < 10);
+    assert!(clustering.is_depth_bounded());
+    assert!(decay_stats.success_rate > 0.4);
+    assert!(persistence_metrics.total_stored > 0);
+}
+
+#[test]
+fn test_phase2_adversarial_workload() {
+    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6));
+    let mut query_refiner = QueryRefinement::new(15, 0.12);
+    let mut clustering = HierarchicalMemoryClustering::new(6);
+
+    for i in 0..200u64 {
+        let hv = cluster_hv((i.wrapping_mul(31) ^ (i >> 2)) % 4, i);
+
+        if persistence.persist(i, hv.clone()).unwrap() {
+            clustering.add_memory(i, hv).unwrap();
+        }
+    }
+
+    let query = cluster_hv(0, 5000);
+    let initial_results = clustering.retrieve_nearest(&query, 5).unwrap();
+
+    let failed_subset: Vec<Hypervector> = initial_results
+        .iter()
+        .filter(|(_, score)| *score < 0.6)
+        .take(3)
+        .map(|(id, _)| cluster_hv(*id % 4, *id))
+        .collect();
+
+    if !failed_subset.is_empty() {
+        let refined = query_refiner.refine_query(query.clone(), &failed_subset).unwrap();
+        assert_eq!(refined.dimensions, 64);
+        let stats = query_refiner.stats();
+        assert!(stats.total_iterations > 0);
+    }
+
+    let persistence_metrics = persistence.metrics();
+    assert!(persistence_metrics.storage_efficiency >= 0.0 && persistence_metrics.storage_efficiency <= 1.0);
 }

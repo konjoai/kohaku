@@ -1,3 +1,10 @@
 pub use crate::hypervector::{Hypervector, KohakuError};
 pub use crate::quantization::{QuantizationScheme, QuantizedVector};
 pub use crate::memory_store::{Memory, MemoryStore, MemoryStoreConfig};
+pub use crate::adaptive_decay::{AdaptiveDecayScheduler, RecallEvent, DecayStats};
+pub use crate::interference_detection::InterferenceDetector;
+pub use crate::memory_clustering::HierarchicalMemoryClustering;
+pub use crate::memory_coalescence::{MemoryCoalescence, CoalescenceEvent, CoalescenceStats};
+pub use crate::cross_modal_encoding::{CrossModalEncoding, ModalityProjection, AlignmentScore};
+pub use crate::selective_persistence::{SelectivePersistence, PersistenceStrategy, StorageMetrics};
+pub use crate::query_refinement::{QueryRefinement, RefinementStep, RefinementStats};
