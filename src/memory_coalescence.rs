@@ -50,8 +50,8 @@ impl MemoryCoalescence {
                 continue;
             }
 
-            for j in (i + 1)..memory_ids.len() {
-                let id_b = memory_ids[j];
+            for id_b in memory_ids.iter().skip(i + 1) {
+                let id_b = *id_b;
                 if processed.contains(&id_b) {
                     continue;
                 }

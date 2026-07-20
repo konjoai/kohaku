@@ -142,8 +142,8 @@ impl HierarchicalMemoryClustering {
         let split_point = node.memory_ids.len() / 2;
         let (left_ids, right_ids) = node.memory_ids.split_at(split_point);
 
-        let left_centroid = self.compute_centroid(&left_ids.to_vec())?;
-        let right_centroid = self.compute_centroid(&right_ids.to_vec())?;
+        let left_centroid = self.compute_centroid(left_ids)?;
+        let right_centroid = self.compute_centroid(right_ids)?;
 
         let left_child_id = self.next_node_id;
         self.next_node_id += 1;
