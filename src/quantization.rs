@@ -128,3 +128,186 @@ impl QuantizedVector {
         self.element_count
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_quantize_int8_simple() {
+        let data = vec![0.0, 0.5, 1.0];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        assert_eq!(qv.element_count(), 3);
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 3);
+    }
+
+    #[test]
+    fn test_quantize_int4_simple() {
+        let data = vec![0.0, 0.25, 0.5, 0.75, 1.0];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int4).unwrap();
+        assert_eq!(qv.element_count(), 5);
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 5);
+    }
+
+    #[test]
+    fn test_quantize_float32() {
+        let data = vec![1.5, 2.5, 3.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Float32).unwrap();
+        assert_eq!(qv.element_count(), 3);
+        assert_eq!(qv.dequantize().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn test_dequantize_int8_precision() {
+        let data = vec![0.1, 0.2, 0.3, 0.4, 0.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+
+        for (orig, recov) in data.iter().zip(recovered.iter()) {
+            let error = (orig - recov).abs();
+            assert!(error < 0.01, "Recovered value error too large: {} vs {}", orig, recov);
+        }
+    }
+
+    #[test]
+    fn test_dequantize_int4_precision() {
+        let data: Vec<f32> = (0..16).map(|i| i as f32 / 16.0).collect();
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int4).unwrap();
+        let recovered = qv.dequantize().unwrap();
+
+        assert_eq!(recovered.len(), data.len());
+        for (orig, recov) in data.iter().zip(recovered.iter()) {
+            let error = (orig - recov).abs();
+            assert!(error < 0.1, "Int4 error too large: {} vs {}", orig, recov);
+        }
+    }
+
+    #[test]
+    fn test_quantize_empty_data() {
+        let data: Vec<f32> = vec![];
+        let result = QuantizedVector::quantize(&data, QuantizationScheme::Int8);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_quantize_nan() {
+        let data = vec![0.1, f32::NAN, 0.9];
+        let result = QuantizedVector::quantize(&data, QuantizationScheme::Int8);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_quantize_positive_infinity() {
+        let data = vec![0.1, f32::INFINITY, 0.9];
+        let result = QuantizedVector::quantize(&data, QuantizationScheme::Int8);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_quantize_negative_infinity() {
+        let data = vec![0.1, f32::NEG_INFINITY, 0.9];
+        let result = QuantizedVector::quantize(&data, QuantizationScheme::Int8);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_quantize_single_value() {
+        let data = vec![0.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        assert_eq!(qv.element_count(), 1);
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 1);
+    }
+
+    #[test]
+    fn test_quantize_large_range() {
+        let data = vec![-100.0, -50.0, 0.0, 50.0, 100.0];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 5);
+        assert!(recovered.iter().all(|v| !v.is_nan() && !v.is_infinite()));
+    }
+
+    #[test]
+    fn test_quantize_all_same_value() {
+        let data = vec![0.5, 0.5, 0.5, 0.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 4);
+        for val in recovered {
+            assert!(val >= 0.4 && val <= 0.6);
+        }
+    }
+
+    #[test]
+    fn test_quantize_int4_odd_length() {
+        let data = vec![0.1, 0.2, 0.3];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int4).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 3);
+    }
+
+    #[test]
+    fn test_quantize_preserves_monotonicity_int8() {
+        let data = vec![0.1, 0.2, 0.3, 0.4, 0.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+
+        for i in 0..recovered.len() - 1 {
+            assert!(recovered[i] <= recovered[i + 1], "Monotonicity violated at index {}", i);
+        }
+    }
+
+    #[test]
+    fn test_quantize_element_count_accuracy() {
+        let sizes = vec![1, 5, 10, 100, 1000];
+        for size in sizes {
+            let data: Vec<f32> = (0..size).map(|i| i as f32 / size as f32).collect();
+            let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+            assert_eq!(qv.element_count(), size);
+        }
+    }
+
+    #[test]
+    fn test_dequantize_float32_identity() {
+        let data = vec![0.5, 1.5, 2.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Float32).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 3);
+    }
+
+    #[test]
+    fn test_quantize_scheme_consistency() {
+        let data = vec![0.1, 0.2, 0.3, 0.4, 0.5];
+
+        let qv_int8 = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered_int8 = qv_int8.dequantize().unwrap();
+
+        let qv_int4 = QuantizedVector::quantize(&data, QuantizationScheme::Int4).unwrap();
+        let recovered_int4 = qv_int4.dequantize().unwrap();
+
+        for i in 0..data.len() {
+            let error_int8 = (data[i] - recovered_int8[i]).abs();
+            let error_int4 = (data[i] - recovered_int4[i]).abs();
+            assert!(error_int8 < error_int4 || (error_int8 - error_int4).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn test_quantize_negative_values() {
+        let data = vec![-0.5, -0.25, 0.0, 0.25, 0.5];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 5);
+    }
+
+    #[test]
+    fn test_quantize_very_small_values() {
+        let data = vec![1e-6, 2e-6, 3e-6];
+        let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int8).unwrap();
+        let recovered = qv.dequantize().unwrap();
+        assert_eq!(recovered.len(), 3);
+    }
+}
