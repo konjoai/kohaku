@@ -231,7 +231,7 @@ mod tests {
         let results = vec![Hypervector::new(128)?; 5];
 
         let recall = qr.estimate_recall(&query, &results)?;
-        assert!(recall >= 0.0 && recall <= 1.0);
+        assert!((0.0..=1.0).contains(&recall));
         Ok(())
     }
 
@@ -258,7 +258,7 @@ mod tests {
         let query2 = Hypervector::new(128)?;
         let failed = Hypervector::new(128)?;
 
-        qr.refine_query(query1, &[failed.clone()])?;
+        qr.refine_query(query1, std::slice::from_ref(&failed))?;
         qr.refine_query(query2, &[failed])?;
 
         let stats = qr.stats();

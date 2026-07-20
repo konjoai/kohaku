@@ -158,7 +158,7 @@ mod tests {
         sp.persist(1, hv1.clone())?;
 
         let novelty = sp.compute_novelty(&hv1)?;
-        assert!(novelty >= 0.0 && novelty <= 1.0);
+        assert!((0.0..=1.0).contains(&novelty));
         Ok(())
     }
 
