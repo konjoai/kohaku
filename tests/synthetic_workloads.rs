@@ -523,7 +523,7 @@ fn test_cross_modal_encoding_stress() {
     assert!(cme.register_modality("metadata".to_string(), projection).is_ok());
 
     for i in 0..100 {
-        let embedding = vec![((i as f32) / 100.0); 128];
+        let embedding = vec![(i as f32) / 100.0; 128];
         let result = cme.encode_text(&embedding);
         assert!(result.is_ok(), "encode_text failed at iteration {}", i);
     }

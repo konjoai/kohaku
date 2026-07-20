@@ -96,7 +96,7 @@ impl CrossModalEncoding {
         let similarity = text_hv.jaccard_similarity(metadata_hv)?;
         let score = AlignmentScore {
             score: similarity,
-            confidence: (similarity * 2.0 - 1.0).abs().max(0.0).min(1.0),
+            confidence: (similarity * 2.0 - 1.0).abs().clamp(0.0, 1.0),
         };
         self.alignment_history.push(score);
         Ok(score)
@@ -206,5 +206,32 @@ mod tests {
 
         assert!(cme.register_modality("text".to_string(), projection1).is_ok());
         assert!(cme.register_modality("metadata".to_string(), projection2).is_ok());
+    }
+
+    #[test]
+    fn test_alignment_score_bounded_finite() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(128);
+        let hv1 = Hypervector::new(128)?;
+        let hv2 = Hypervector::new(128)?;
+
+        let score = cme.compute_alignment_score(&hv1, &hv2)?;
+        assert!(score.score.is_finite(), "score is not finite");
+        assert!(score.confidence.is_finite(), "confidence is not finite");
+        assert!(score.score >= 0.0 && score.score <= 1.0, "score out of bounds");
+        assert!(score.confidence >= 0.0 && score.confidence <= 1.0, "confidence out of bounds");
+        Ok(())
+    }
+
+    #[test]
+    fn test_alignment_score_multiple_calls_finite() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(128);
+        for _ in 0..50 {
+            let hv1 = Hypervector::new(128)?;
+            let hv2 = Hypervector::new(128)?;
+            let score = cme.compute_alignment_score(&hv1, &hv2)?;
+            assert!(score.score.is_finite());
+            assert!(score.confidence.is_finite());
+        }
+        Ok(())
     }
 }

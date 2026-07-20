@@ -236,4 +236,50 @@ mod tests {
         assert!(metrics.avg_novelty_score >= 0.0 && metrics.avg_novelty_score <= 1.0);
         Ok(())
     }
+
+    #[test]
+    fn test_novelty_score_is_finite() -> Result<()> {
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let hv = Hypervector::new(128)?;
+
+        sp.persist(1, hv)?;
+        let novelty = sp.compute_novelty(&Hypervector::new(128)?)?;
+
+        assert!(novelty.is_finite(), "novelty score is not finite");
+        assert!(novelty >= 0.0 && novelty <= 1.0, "novelty score out of bounds");
+        Ok(())
+    }
+
+    #[test]
+    fn test_metrics_all_finite() -> Result<()> {
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+
+        for i in 0..10 {
+            let hv = Hypervector::new(128)?;
+            sp.persist(i, hv)?;
+        }
+
+        let metrics = sp.metrics();
+        assert!(metrics.storage_efficiency.is_finite(), "storage_efficiency is not finite");
+        assert!(metrics.avg_novelty_score.is_finite(), "avg_novelty_score is not finite");
+        assert!(metrics.storage_efficiency >= 0.0 && metrics.storage_efficiency <= 1.0, "storage_efficiency out of bounds");
+        assert!(metrics.avg_novelty_score >= 0.0 && metrics.avg_novelty_score <= 1.0, "avg_novelty_score out of bounds");
+        Ok(())
+    }
+
+    #[test]
+    fn test_metrics_after_threshold_strategy() -> Result<()> {
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.3));
+
+        for i in 0..20 {
+            let hv = Hypervector::new(128)?;
+            sp.persist(i, hv)?;
+        }
+
+        let metrics = sp.metrics();
+        assert!(metrics.storage_efficiency.is_finite());
+        assert!(metrics.avg_novelty_score.is_finite());
+        assert!(metrics.storage_efficiency >= 0.0 && metrics.storage_efficiency <= 1.0);
+        Ok(())
+    }
 }

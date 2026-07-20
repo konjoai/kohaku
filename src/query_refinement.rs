@@ -19,16 +19,14 @@ pub struct RefinementStats {
 
 pub struct QueryRefinement {
     max_iterations: u64,
-    learning_rate: f32,
     refinement_history: VecDeque<RefinementStep>,
     convergence_threshold: f32,
 }
 
 impl QueryRefinement {
-    pub fn new(max_iterations: u64, learning_rate: f32) -> Self {
+    pub fn new(max_iterations: u64, _learning_rate: f32) -> Self {
         QueryRefinement {
             max_iterations,
-            learning_rate,
             refinement_history: VecDeque::new(),
             convergence_threshold: 0.01,
         }
@@ -162,7 +160,6 @@ mod tests {
     fn test_new() {
         let qr = QueryRefinement::new(10, 0.1);
         assert_eq!(qr.max_iterations, 10);
-        assert_eq!(qr.learning_rate, 0.1);
     }
 
     #[test]
@@ -278,6 +275,69 @@ mod tests {
         for step in steps {
             assert!(step.recall_rate >= 0.0 && step.recall_rate <= 1.0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_refine_query_convergence_metrics_finite() -> Result<()> {
+        let mut qr = QueryRefinement::new(10, 0.1);
+        let query = Hypervector::new(128)?;
+        let failed = Hypervector::new(128)?;
+
+        qr.refine_query(query, &[failed])?;
+
+        let steps = qr.refinement_steps();
+        for step in steps {
+            assert!(step.adjustment_magnitude.is_finite(), "adjustment_magnitude is not finite");
+            assert!(step.recall_rate.is_finite(), "recall_rate is not finite");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_iteration_count_never_exceeds_maximum() -> Result<()> {
+        let max_iterations = 5;
+        let mut qr = QueryRefinement::new(max_iterations, 0.1);
+        let query = Hypervector::new(128)?;
+        let failed = Hypervector::new(128)?;
+
+        qr.refine_query(query, &[failed])?;
+
+        let steps = qr.refinement_steps();
+        assert!(steps.len() <= max_iterations as usize, "exceeded max iterations");
+        for step in steps {
+            assert!(step.iteration <= max_iterations, "iteration exceeds max");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_final_query_similarity_bounded() -> Result<()> {
+        let mut qr = QueryRefinement::new(10, 0.1);
+        let query = Hypervector::new(128)?;
+        let failed = Hypervector::new(128)?;
+
+        let refined = qr.refine_query(query.clone(), &[failed.clone()])?;
+        let similarity = refined.jaccard_similarity(&failed)?;
+
+        assert!(similarity.is_finite(), "similarity is not finite");
+        assert!(similarity >= 0.0 && similarity <= 1.0, "similarity out of bounds");
+        Ok(())
+    }
+
+    #[test]
+    fn test_stats_convergence_rate_finite() -> Result<()> {
+        let mut qr = QueryRefinement::new(10, 0.1);
+        let query = Hypervector::new(128)?;
+        let failed = Hypervector::new(128)?;
+
+        qr.refine_query(query, &[failed])?;
+
+        let stats = qr.stats();
+        assert!(stats.convergence_rate.is_finite(), "convergence_rate is not finite");
+        assert!(stats.avg_recall_improvement.is_finite(), "avg_recall_improvement is not finite");
+        assert!(stats.convergence_rate >= 0.0 && stats.convergence_rate <= 1.0);
+        assert!(stats.avg_recall_improvement >= 0.0);
         Ok(())
     }
 }
