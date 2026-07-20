@@ -19,16 +19,14 @@ pub struct RefinementStats {
 
 pub struct QueryRefinement {
     max_iterations: u64,
-    learning_rate: f32,
     refinement_history: VecDeque<RefinementStep>,
     convergence_threshold: f32,
 }
 
 impl QueryRefinement {
-    pub fn new(max_iterations: u64, learning_rate: f32) -> Self {
+    pub fn new(max_iterations: u64) -> Self {
         QueryRefinement {
             max_iterations,
-            learning_rate,
             refinement_history: VecDeque::new(),
             convergence_threshold: 0.01,
         }
@@ -160,14 +158,13 @@ mod tests {
 
     #[test]
     fn test_new() {
-        let qr = QueryRefinement::new(10, 0.1);
+        let qr = QueryRefinement::new(10);
         assert_eq!(qr.max_iterations, 10);
-        assert_eq!(qr.learning_rate, 0.1);
     }
 
     #[test]
     fn test_refine_query_empty_results() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
 
         let result = qr.refine_query(query.clone(), &[])?;
@@ -177,7 +174,7 @@ mod tests {
 
     #[test]
     fn test_refine_query_with_results() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
         let failed_result = Hypervector::new(128)?;
 
@@ -188,7 +185,7 @@ mod tests {
 
     #[test]
     fn test_refinement_history() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
         let failed = Hypervector::new(128)?;
 
@@ -201,7 +198,7 @@ mod tests {
 
     #[test]
     fn test_stats() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
         let failed = Hypervector::new(128)?;
 
@@ -215,7 +212,7 @@ mod tests {
 
     #[test]
     fn test_compute_adjustment() -> Result<()> {
-        let qr = QueryRefinement::new(10, 0.1);
+        let qr = QueryRefinement::new(10);
         let hv1 = Hypervector::new(128)?;
         let hv2 = Hypervector::new(128)?;
 
@@ -226,7 +223,7 @@ mod tests {
 
     #[test]
     fn test_estimate_recall() -> Result<()> {
-        let qr = QueryRefinement::new(10, 0.1);
+        let qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
         let results = vec![Hypervector::new(128)?; 5];
 
@@ -237,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_empty_stats() {
-        let qr = QueryRefinement::new(10, 0.1);
+        let qr = QueryRefinement::new(10);
         let stats = qr.stats();
 
         assert_eq!(stats.total_refinements, 0);
@@ -246,14 +243,14 @@ mod tests {
 
     #[test]
     fn test_set_convergence_threshold() {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         qr.set_convergence_threshold(0.05);
         assert_eq!(qr.convergence_threshold, 0.05);
     }
 
     #[test]
     fn test_multiple_refinements() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query1 = Hypervector::new(128)?;
         let query2 = Hypervector::new(128)?;
         let failed = Hypervector::new(128)?;
@@ -268,7 +265,7 @@ mod tests {
 
     #[test]
     fn test_recall_rate_in_steps() -> Result<()> {
-        let mut qr = QueryRefinement::new(10, 0.1);
+        let mut qr = QueryRefinement::new(10);
         let query = Hypervector::new(128)?;
         let failed = Hypervector::new(128)?;
 
