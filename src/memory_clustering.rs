@@ -377,7 +377,7 @@ mod tests {
         let results = clustering.retrieve_nearest(&query, 5).unwrap();
 
         for (_, score) in results {
-            assert!(score >= 0.0 && score <= 1.0);
+            assert!((0.0..=1.0).contains(&score));
         }
     }
 

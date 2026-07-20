@@ -49,10 +49,11 @@ impl AdaptiveDecayScheduler {
 
         let success_count = self.event_history.iter().filter(|e| e.success).count() as f32;
         let current_success_rate = success_count / self.event_history.len() as f32;
-        let error = self.success_target - current_success_rate;
+        let error = current_success_rate - self.success_target;
 
-        let adjustment = (1.0 + self.learning_rate * error) as u64;
-        self.half_life_seconds = self.half_life_seconds.saturating_mul(adjustment).max(1);
+        let adjustment_factor = 1.0 + self.learning_rate * error;
+        let new_half_life = (self.half_life_seconds as f32 * adjustment_factor) as u64;
+        self.half_life_seconds = new_half_life.max(1);
 
         Ok(())
     }

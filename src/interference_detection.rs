@@ -40,7 +40,7 @@ impl InterferenceDetector {
     pub fn detect_interference(&self) -> Vec<MemoryInterference> {
         let mut results = Vec::new();
 
-        for (memory_id, _hv) in &self.memories {
+        for memory_id in self.memories.keys() {
             let fp_count = *self.false_positives.get(memory_id).unwrap_or(&0);
             let fp_rate = if self.total_queries > 0 {
                 fp_count as f32 / self.total_queries as f32

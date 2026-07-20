@@ -146,7 +146,7 @@ fn test_full_pipeline_workload() {
 
         if i % 10 == 0 {
             scheduler.record_recall(RecallEvent {
-                age_seconds: (i * 100) as u64,
+                age_seconds: i * 100,
                 success: i % 3 != 0,
                 similarity_score: 0.8,
             });

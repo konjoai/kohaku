@@ -1,4 +1,4 @@
-use crate::hypervector::{Hypervector, Result, KohakuError};
+use crate::hypervector::{Hypervector, Result};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
