@@ -64,10 +64,26 @@ impl CrossModalEncoding {
             ));
         }
 
+        for (idx, &val) in embedding.iter().enumerate() {
+            if !val.is_finite() {
+                return Err(KohakuError::InvalidDimensions(
+                    format!("Embedding contains non-finite value at index {}: {}", idx, val),
+                ));
+            }
+        }
+
         let mut projected = vec![0.0f32; self.embedding_dim];
         for (i, row) in projection.projection_matrix.iter().enumerate().take(self.embedding_dim) {
             for (j, &coeff) in row.iter().enumerate().take(self.embedding_dim) {
                 projected[i] += embedding[j] * coeff;
+            }
+        }
+
+        for (idx, &val) in projected.iter().enumerate() {
+            if !val.is_finite() {
+                return Err(KohakuError::OperationFailed(
+                    format!("Projection produced non-finite value at index {}: {}", idx, val),
+                ));
             }
         }
 
