@@ -112,7 +112,7 @@ fn test_memory_clustering_accuracy() {
 
 #[test]
 fn test_memory_coalescence_semantic_preservation() {
-    let mut coalescence = MemoryCoalescence::new(0.0);
+    let mut coalescence = MemoryCoalescence::new(0.5);
 
     for i in 0..30 {
         let hv = Hypervector::new(64).unwrap();
@@ -122,7 +122,7 @@ fn test_memory_coalescence_semantic_preservation() {
     let events = coalescence.auto_coalescence().unwrap();
     let stats = coalescence.coalescence_statistics();
 
-    println!("Coalescence - Events: {}, Memories merged: {}, Avg preservation: {:.2}",
+    println!("Coalescence - Events: {}, Total merged: {}, Avg semantic preservation: {:.2}",
         stats.total_events, stats.total_memories_merged, stats.avg_semantic_preservation);
 
     assert!(!events.is_empty());
@@ -138,11 +138,11 @@ fn test_full_pipeline_workload() {
 
     let pipeline_start = Instant::now();
 
-    for i in 0..200 {
+    for i in 0..200u64 {
         let hv = Hypervector::new(64).unwrap();
         detector.add_memory(i, hv.clone());
         clustering.add_memory(i, hv.clone()).unwrap();
-        coalescence.add_memory(i, hv);
+        coalescence.add_memory(i as usize, hv);
 
         if i % 10 == 0 {
             scheduler.record_recall(RecallEvent {

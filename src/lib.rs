@@ -8,6 +8,10 @@ pub mod memory_decay;
 pub mod similarity_functions;
 pub mod semantic_memory;
 pub mod python_bindings;
+pub mod adaptive_decay;
+pub mod interference_detection;
+pub mod memory_clustering;
+pub mod memory_coalescence;
 
 pub use hypervector::Hypervector;
 pub use quantization::{QuantizationScheme, QuantizedVector};
@@ -18,3 +22,7 @@ pub use memory_decay::{TimestampedMemory, MemoryConsolidator};
 pub use similarity_functions::{SimilarityMetric, HammingDistance, TanimotoDistance, SorensenDistance, WeightedCosine, EntropyDistance, PopulationDensity};
 pub use semantic_memory::SemanticMemory;
 pub use python_bindings::{PyHypervector, PyMemoryStore, PyHopfieldMemory, PySemanticMemory};
+pub use adaptive_decay::{AdaptiveDecayScheduler, RecallEvent, DecayStats};
+pub use interference_detection::InterferenceDetector;
+pub use memory_clustering::HierarchicalMemoryClustering;
+pub use memory_coalescence::{MemoryCoalescence, CoalescenceEvent, CoalescenceStats};
