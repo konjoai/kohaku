@@ -80,3 +80,22 @@ mem.query("What does the user like?")
 ## 🎯 Vision
 
 > Give models memory — not just context.
+
+---
+
+## 🔬 Research Phase II
+
+Kōhaku is advancing with novel research modules for adaptive learning, interference detection, and hierarchical retrieval. See [PLAN.md](PLAN.md) for the full roadmap.
+
+**Current Status:** Phase I planning & test infrastructure complete  
+**Next:** Implementation of core research modules
+
+Key research directions:
+- 🧠 **Adaptive Decay:** Learn optimal memory decay from access patterns
+- 🚨 **Interference Detection:** Identify memories causing false positives  
+- 🌳 **Hierarchical Clustering:** O(log n) retrieval via multi-level trees
+- 📊 **Synthetic Workloads:** Standardized benchmarking (Zipfian, repeated, adversarial)
+- 🔄 *And 4 more advanced modules in design*
+
+**Benchmarks ready:** `tests/synthetic_workloads.rs` (10 integration tests)  
+**Findings:** `research/results/` (design docs, implementation status)
