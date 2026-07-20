@@ -1,4 +1,4 @@
-use crate::hypervector::Result;
+use crate::hypervector::{KohakuError, Result};
 use std::collections::VecDeque;
 
 #[derive(Debug, Clone)]
@@ -22,24 +22,39 @@ pub struct AdaptiveDecayScheduler {
     learning_rate: f32,
     event_history: VecDeque<RecallEvent>,
     max_history: usize,
+    rolling_window: usize,
 }
 
 impl AdaptiveDecayScheduler {
     pub fn new(initial_half_life: u64) -> Self {
         AdaptiveDecayScheduler {
-            half_life_seconds: initial_half_life,
+            half_life_seconds: initial_half_life.max(1),
             success_target: 0.8,
             learning_rate: 0.01,
             event_history: VecDeque::new(),
             max_history: 10000,
+            rolling_window: 500,
         }
     }
 
     pub fn record_recall(&mut self, event: RecallEvent) {
+        if !event.similarity_score.is_finite() {
+            return;
+        }
         if self.event_history.len() >= self.max_history {
             self.event_history.pop_front();
         }
         self.event_history.push_back(event);
+    }
+
+    pub fn try_record_recall(&mut self, event: RecallEvent) -> Result<()> {
+        if !event.similarity_score.is_finite() {
+            return Err(KohakuError::OperationFailed(
+                "similarity_score must be finite (no NaN/Inf)".to_string(),
+            ));
+        }
+        self.record_recall(event);
+        Ok(())
     }
 
     pub fn update_half_life(&mut self) -> Result<()> {
@@ -47,15 +62,47 @@ impl AdaptiveDecayScheduler {
             return Ok(());
         }
 
-        let success_count = self.event_history.iter().filter(|e| e.success).count() as f32;
-        let current_success_rate = success_count / self.event_history.len() as f32;
-        let error = current_success_rate - self.success_target;
+        let n = self.event_history.len();
+        let window_len = n.min(self.rolling_window);
+        let start = n - window_len;
 
+        let mut weight_sum: f32 = 0.0;
+        let mut success_weight: f32 = 0.0;
+        for e in self.event_history.iter().skip(start) {
+            let w = e.similarity_score.clamp(0.0, 1.0);
+            weight_sum += w;
+            if e.success {
+                success_weight += w;
+            }
+        }
+
+        let weighted_success_rate = if weight_sum > 0.0 {
+            success_weight / weight_sum
+        } else {
+            let success_count = self.event_history.iter().skip(start).filter(|e| e.success).count() as f32;
+            success_count / window_len as f32
+        };
+
+        if !weighted_success_rate.is_finite() {
+            return Err(KohakuError::OperationFailed(
+                "computed success rate produced non-finite value".to_string(),
+            ));
+        }
+
+        let error = weighted_success_rate - self.success_target;
         let adjustment_factor = 1.0 + self.learning_rate * error;
-        let new_half_life = (self.half_life_seconds as f32 * adjustment_factor) as u64;
+        let new_half_life = (self.half_life_seconds as f32 * adjustment_factor).max(1.0) as u64;
         self.half_life_seconds = new_half_life.max(1);
 
         Ok(())
+    }
+
+    pub fn set_rolling_window(&mut self, size: usize) {
+        self.rolling_window = size.max(1);
+    }
+
+    pub fn half_life_seconds(&self) -> u64 {
+        self.half_life_seconds
     }
 
     pub fn decay_factor(&self, age_seconds: u64) -> f32 {

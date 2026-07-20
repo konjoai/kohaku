@@ -1,5 +1,9 @@
 use kohaku::prelude::*;
 use kohaku::memory_store::{MemoryStore, MemoryStoreConfig};
+use kohaku::{
+    AdaptiveDecayScheduler, HierarchicalMemoryClustering, InterferenceDetector,
+    MemoryCoalescence, RecallEvent,
+};
 
 // === Error Type Coverage ===
 
@@ -357,6 +361,140 @@ fn test_store_size_unchanged_after_error() {
     let _ = store.store(hv, huge_content);
 
     assert_eq!(store.len(), initial_size);
+}
+
+// ============================================================================
+// NaN/Inf propagation boundary checks — kill-test findings for research modules
+// ============================================================================
+
+#[test]
+fn test_adaptive_decay_rejects_nan_similarity() {
+    let mut s = AdaptiveDecayScheduler::new(3600);
+    s.record_recall(RecallEvent {
+        age_seconds: 10,
+        success: true,
+        similarity_score: f32::NAN,
+    });
+    assert_eq!(s.stats().total_events, 0, "NaN event must not be recorded");
+    let err = s.try_record_recall(RecallEvent {
+        age_seconds: 10,
+        success: true,
+        similarity_score: f32::NAN,
+    });
+    assert!(err.is_err());
+}
+
+#[test]
+fn test_adaptive_decay_rejects_infinite_similarity() {
+    let mut s = AdaptiveDecayScheduler::new(3600);
+    s.record_recall(RecallEvent {
+        age_seconds: 10,
+        success: true,
+        similarity_score: f32::INFINITY,
+    });
+    s.record_recall(RecallEvent {
+        age_seconds: 10,
+        success: true,
+        similarity_score: f32::NEG_INFINITY,
+    });
+    assert_eq!(s.stats().total_events, 0);
+}
+
+#[test]
+fn test_adaptive_decay_update_half_life_never_produces_nan() {
+    let mut s = AdaptiveDecayScheduler::new(3600);
+    for i in 0..200 {
+        s.record_recall(RecallEvent {
+            age_seconds: i as u64,
+            success: i % 2 == 0,
+            similarity_score: 0.75,
+        });
+    }
+    s.update_half_life().unwrap();
+    let hl = s.half_life_seconds();
+    assert!(hl >= 1);
+    let df = s.decay_factor(3600);
+    assert!(df.is_finite());
+    assert!((0.0..=1.0).contains(&df));
+}
+
+#[test]
+fn test_interference_detection_rejects_nan_threshold() {
+    let mut d = InterferenceDetector::new();
+    let hv = Hypervector::new(64).unwrap();
+    d.add_memory(1, hv);
+    d.record_query();
+    d.record_false_positive(1);
+
+    assert!(d.identify_problematic_memories(f32::NAN).is_empty());
+    assert!(d.identify_problematic_memories(f32::INFINITY).is_empty());
+    assert!(d.identify_problematic_memories(f32::NEG_INFINITY).is_empty());
+    assert!(d.identify_problematic_memories(-0.5).is_empty());
+    assert!(d.identify_problematic_memories(1.5).is_empty());
+}
+
+#[test]
+fn test_interference_detection_finite_rates_only() {
+    let mut d = InterferenceDetector::new();
+    let hv = Hypervector::from_bits(vec![0xF0F0_F0F0_F0F0_F0F0], 64).unwrap();
+    d.add_memory(1, hv);
+    d.record_query();
+    d.record_false_positive(1);
+
+    for iface in d.detect_interference() {
+        assert!(iface.false_positive_rate.is_finite());
+        assert!(iface.overlap_score.is_finite());
+    }
+}
+
+#[test]
+fn test_memory_clustering_rejects_mismatched_dimensions() {
+    let mut c = HierarchicalMemoryClustering::new(4);
+    let a = Hypervector::new(64).unwrap();
+    let b = Hypervector::new(128).unwrap();
+    c.add_memory(1, a).unwrap();
+    let err = c.add_memory(2, b);
+    assert!(err.is_err(), "mixed dimensions must be rejected");
+}
+
+#[test]
+fn test_memory_clustering_similarity_scores_are_finite() {
+    let mut c = HierarchicalMemoryClustering::new(4);
+    for i in 0..20u64 {
+        let bits = 0xAAAA_AAAA_AAAA_AAAAu64 ^ (1u64 << (i % 64));
+        c.add_memory(i, Hypervector::from_bits(vec![bits], 64).unwrap())
+            .unwrap();
+    }
+    let query = Hypervector::from_bits(vec![0xAAAA_AAAA_AAAA_AAAA], 64).unwrap();
+    for (_, score) in c.retrieve_nearest(&query, 10).unwrap() {
+        assert!(score.is_finite());
+        assert!((0.0..=1.0).contains(&score));
+    }
+}
+
+#[test]
+fn test_memory_coalescence_preservation_bounded_and_finite() {
+    let mut co = MemoryCoalescence::new(0.5);
+    for i in 0..10usize {
+        let bits = 0x5555_5555_5555_5555u64 ^ ((i as u64) << (i % 8));
+        co.add_memory(i, Hypervector::from_bits(vec![bits], 64).unwrap());
+    }
+    let events = co.auto_coalescence().unwrap();
+    for ev in &events {
+        assert!(ev.semantic_preservation.is_finite());
+        assert!((0.0..=1.0).contains(&ev.semantic_preservation));
+    }
+    let stats = co.coalescence_statistics();
+    assert!(stats.avg_semantic_preservation.is_finite());
+}
+
+#[test]
+fn test_memory_coalescence_empty_stats_are_zero() {
+    let co = MemoryCoalescence::new(0.9);
+    let stats = co.coalescence_statistics();
+    assert_eq!(stats.total_events, 0);
+    assert_eq!(stats.total_memories_merged, 0);
+    assert_eq!(stats.avg_semantic_preservation, 0.0);
 }
 
 #[test]

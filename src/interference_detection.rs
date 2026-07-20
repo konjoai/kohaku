@@ -69,12 +69,29 @@ impl InterferenceDetector {
     }
 
     pub fn identify_problematic_memories(&self, threshold: f32) -> Vec<u64> {
+        if !threshold.is_finite() || !(0.0..=1.0).contains(&threshold) {
+            return Vec::new();
+        }
+        if self.total_queries == 0 {
+            return Vec::new();
+        }
         let interferences = self.detect_interference();
-        interferences
+        let mut result: Vec<u64> = interferences
             .iter()
-            .filter(|i| i.false_positive_count > 0 || i.false_positive_rate > threshold.abs())
+            .filter(|i| {
+                i.false_positive_rate.is_finite()
+                    && i.query_count > 0
+                    && i.false_positive_count > 0
+                    && i.false_positive_rate >= threshold
+            })
             .map(|i| i.memory_id)
-            .collect()
+            .collect();
+        result.sort_unstable();
+        result
+    }
+
+    pub fn total_queries(&self) -> u32 {
+        self.total_queries
     }
 
     fn compute_overlap_score(&self, target_id: u64) -> f32 {

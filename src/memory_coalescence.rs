@@ -42,7 +42,8 @@ impl MemoryCoalescence {
         let mut merged_pairs = Vec::new();
         let mut processed = std::collections::HashSet::new();
 
-        let memory_ids: Vec<usize> = self.memories.keys().cloned().collect();
+        let mut memory_ids: Vec<usize> = self.memories.keys().cloned().collect();
+        memory_ids.sort_unstable();
 
         for i in 0..memory_ids.len() {
             let id_a = memory_ids[i];
@@ -56,18 +57,35 @@ impl MemoryCoalescence {
                     continue;
                 }
 
-                if let (Some(hv_a), Some(hv_b)) = (self.memories.get(&id_a), self.memories.get(&id_b)) {
-                    if let Ok(similarity) = hv_a.jaccard_similarity(hv_b) {
-                        if similarity >= self.threshold {
-                            self.memories.insert(id_a, hv_a.clone());
-                            self.memories.remove(&id_b);
+                let hv_a_opt = self.memories.get(&id_a).cloned();
+                let hv_b_opt = self.memories.get(&id_b).cloned();
+                if let (Some(hv_a), Some(hv_b)) = (hv_a_opt, hv_b_opt) {
+                    if hv_a.dimensions() != hv_b.dimensions() {
+                        continue;
+                    }
+                    let sim_opt = hv_a.jaccard_similarity(&hv_b).ok();
+                    let Some(similarity) = sim_opt else { continue; };
+                    if !similarity.is_finite() {
+                        continue;
+                    }
+                    if similarity >= self.threshold {
+                        let centroid = hv_a.bundle(&hv_b)?;
+                        let sim_a = hv_a.cosine_similarity(&centroid).unwrap_or(0.0);
+                        let sim_b = hv_b.cosine_similarity(&centroid).unwrap_or(0.0);
+                        let preservation = if sim_a.is_finite() && sim_b.is_finite() {
+                            ((sim_a + sim_b) / 2.0).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
 
-                            merged_pairs.push((id_a, id_b, similarity));
-                            processed.insert(id_b);
+                        self.memories.insert(id_a, centroid);
+                        self.memories.remove(&id_b);
 
-                            self.total_merged += 1;
-                            self.preservation_sum += similarity;
-                        }
+                        merged_pairs.push((id_a, id_b, preservation));
+                        processed.insert(id_b);
+
+                        self.total_merged += 1;
+                        self.preservation_sum += preservation;
                     }
                 }
             }
@@ -83,6 +101,14 @@ impl MemoryCoalescence {
         }
 
         Ok(self.events.clone())
+    }
+
+    pub fn threshold(&self) -> f32 {
+        self.threshold
+    }
+
+    pub fn active_memory_count(&self) -> usize {
+        self.memories.len()
     }
 
     pub fn coalescence_statistics(&self) -> CoalescenceStats {

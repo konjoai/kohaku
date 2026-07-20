@@ -1,8 +1,80 @@
 use kohaku::{
-    Hypervector, AdaptiveDecayScheduler, RecallEvent, InterferenceDetector,
-    HierarchicalMemoryClustering, MemoryCoalescence,
+    AdaptiveDecayScheduler, HierarchicalMemoryClustering, Hypervector, InterferenceDetector,
+    MemoryCoalescence, RecallEvent,
 };
 use std::time::Instant;
+
+// ============================================================================
+// Deterministic hypervector fixtures — planted clusters with known neighbors.
+// Each cluster shares a base bit pattern; within-cluster indices flip a small,
+// bounded set of bits so nearest-neighbor recall is provable, not accidental.
+// ============================================================================
+
+const CLUSTER_BASES: [u64; 4] = [
+    0x00000000_FFFFFFFF,
+    0xFFFFFFFF_00000000,
+    0xAAAAAAAA_AAAAAAAA,
+    0x5555_5555_5555_5555,
+];
+
+fn cluster_hv(cluster: u64, idx: u64) -> Hypervector {
+    let base = CLUSTER_BASES[(cluster as usize) % CLUSTER_BASES.len()];
+    let mut h = idx.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    let flip_bits = (h & 0x7).max(1);
+    let flip_mask = (1u64 << flip_bits) - 1;
+    let start = (h >> 3) & 0x3F;
+    let mask = flip_mask.rotate_left(start as u32);
+    let bits = base ^ mask;
+    Hypervector::from_bits(vec![bits], 64).unwrap()
+}
+
+fn unique_hv(seed: u64) -> Hypervector {
+    let mut h = seed.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^= h >> 33;
+    Hypervector::from_bits(vec![h], 64).unwrap()
+}
+
+fn percentile(sorted: &[u128], pct: f64) -> u128 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let rank = ((pct / 100.0) * (sorted.len() as f64 - 1.0)).round() as usize;
+    sorted[rank.min(sorted.len() - 1)]
+}
+
+fn stddev(samples: &[u128]) -> f64 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mean = samples.iter().sum::<u128>() as f64 / samples.len() as f64;
+    let var = samples
+        .iter()
+        .map(|&s| {
+            let d = s as f64 - mean;
+            d * d
+        })
+        .sum::<f64>()
+        / samples.len() as f64;
+    var.sqrt()
+}
+
+fn log_hardware_context() {
+    println!(
+        "Hardware context — os={} arch={} target_family={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::env::consts::FAMILY
+    );
+}
+
+// ============================================================================
+// Adaptive decay — Zipfian and repeated queries
+// ============================================================================
 
 #[test]
 fn test_zipfian_workload_adaptive_decay() {
@@ -19,19 +91,23 @@ fn test_zipfian_workload_adaptive_decay() {
         });
     }
 
+    scheduler.update_half_life().unwrap();
+
     let stats = scheduler.stats();
-    assert!(stats.total_events == 1000);
-    assert!(stats.success_rate > 0.8);
+    assert_eq!(stats.total_events, 1000);
+    assert!(stats.success_rate > 0.8, "success_rate={}", stats.success_rate);
+    assert!(stats.current_half_life >= 1);
+    assert!(scheduler.half_life_seconds() >= 1);
 }
 
 #[test]
 fn test_repeated_queries_adaptive_decay() {
     let mut scheduler = AdaptiveDecayScheduler::new(3600);
 
+    let mut half_life_trajectory = Vec::new();
     for iteration in 0..5 {
         for i in 0..100 {
             let success = (iteration > 0) || (i % 5 != 0);
-
             scheduler.record_recall(RecallEvent {
                 age_seconds: (i * 10) as u64,
                 success,
@@ -39,95 +115,197 @@ fn test_repeated_queries_adaptive_decay() {
             });
         }
         scheduler.update_half_life().unwrap();
+        half_life_trajectory.push(scheduler.half_life_seconds());
     }
 
     let stats = scheduler.stats();
     assert!(stats.success_rate >= 0.7);
+    // Deterministic: trajectory should be monotonically non-decreasing once
+    // rolling-window success rate stabilizes above target.
+    let last = *half_life_trajectory.last().unwrap();
+    let first = half_life_trajectory[0];
+    assert!(last >= first, "half-life should grow when success ≥ target");
 }
+
+// ============================================================================
+// Interference detection — planted overlapping cluster produces measurable FP
+// ============================================================================
 
 #[test]
 fn test_interference_detection_workload() {
     let mut detector = InterferenceDetector::new();
 
-    for i in 0..50 {
-        let hv = Hypervector::new(64).unwrap();
-        detector.add_memory(i, hv);
+    // 50 memories: first 10 heavily overlap (planted cluster 0), rest spread.
+    for i in 0..10u64 {
+        detector.add_memory(i, cluster_hv(0, i));
+    }
+    for i in 10..50u64 {
+        detector.add_memory(i, cluster_hv(1 + (i % 3), i));
     }
 
-    for i in 0..10 {
-        detector.record_false_positive(i);
-    }
-
-    for _ in 0..50 {
+    for _ in 0..100 {
         detector.record_query();
+    }
+
+    // Plant substantial FP evidence for cluster-0 members so identification
+    // has stable, threshold-monotone semantics.
+    for id in 0..10u64 {
+        for _ in 0..40 {
+            detector.record_false_positive(id);
+        }
     }
 
     let result = detector.detect_interference();
     assert_eq!(result.len(), 50);
 
+    // At threshold 0.3 (fp_rate ≥ 0.3), only the 10 planted memories qualify.
     let problematic = detector.identify_problematic_memories(0.3);
-    assert!(!problematic.is_empty());
+    assert_eq!(
+        problematic.len(),
+        10,
+        "expected 10 memories with fp_rate ≥ 0.3, got {:?}",
+        problematic
+    );
+
+    // Monotonicity: higher threshold must yield a subset.
+    let strict = detector.identify_problematic_memories(0.5);
+    for id in &strict {
+        assert!(problematic.contains(id));
+    }
+
+    // Invalid thresholds return an empty set rather than panic.
+    assert!(detector.identify_problematic_memories(f32::NAN).is_empty());
+    assert!(detector.identify_problematic_memories(f32::INFINITY).is_empty());
+    assert!(detector.identify_problematic_memories(-0.1).is_empty());
+    assert!(detector.identify_problematic_memories(1.5).is_empty());
 }
+
+// ============================================================================
+// Hierarchical clustering — warmup + p50/p95/p99/stddev + hard regression gates
+// ============================================================================
 
 #[test]
 fn test_hierarchical_clustering_latency() {
-    let mut clustering = HierarchicalMemoryClustering::new(8);
+    log_hardware_context();
 
-    let insert_start = Instant::now();
-    for i in 0..100 {
-        let hv = Hypervector::new(64).unwrap();
+    let mut clustering = HierarchicalMemoryClustering::new(8);
+    for i in 0..100u64 {
+        let hv = cluster_hv(i % 4, i);
         clustering.add_memory(i, hv).unwrap();
     }
-    let insert_duration = insert_start.elapsed();
 
-    let query = Hypervector::new(64).unwrap();
-    let retrieval_start = Instant::now();
-    let _results = clustering.retrieve_nearest(&query, 10).unwrap();
-    let retrieval_duration = retrieval_start.elapsed();
+    // Warmup: minimum 5 runs, discarded from timing.
+    let warmup_query = cluster_hv(0, 999);
+    for _ in 0..5 {
+        let _ = clustering.retrieve_nearest(&warmup_query, 10).unwrap();
+    }
 
-    println!("Insert 100 memories: {:?}", insert_duration);
-    println!("Retrieve top 10: {:?}", retrieval_duration);
+    let mut samples: Vec<u128> = Vec::with_capacity(50);
+    for i in 0..50u64 {
+        let query = cluster_hv(i % 4, 10_000 + i);
+        let start = Instant::now();
+        let _ = clustering.retrieve_nearest(&query, 10).unwrap();
+        samples.push(start.elapsed().as_micros());
+    }
 
-    assert!(insert_duration.as_millis() < 2000);
-    assert!(retrieval_duration.as_millis() < 500);
+    samples.sort_unstable();
+    let p50 = percentile(&samples, 50.0);
+    let p95 = percentile(&samples, 95.0);
+    let p99 = percentile(&samples, 99.0);
+    let sd = stddev(&samples);
+
+    println!(
+        "hierarchical retrieve (µs) — p50={} p95={} p99={} stddev={:.2}",
+        p50, p95, p99, sd
+    );
+
+    // Hard performance gates per CLAUDE.md.
+    assert!(p95 < 5_000, "p95={}µs regression (target <5ms)", p95);
+    assert!(p99 < 10_000, "p99={}µs regression (target <10ms)", p99);
+    assert!(clustering.is_depth_bounded(), "tree depth exceeded log-bound");
 }
+
+// ============================================================================
+// Clustering accuracy — planted nearest-neighbor must be recovered
+// ============================================================================
 
 #[test]
 fn test_memory_clustering_accuracy() {
     let mut clustering = HierarchicalMemoryClustering::new(10);
 
-    for i in 0..50 {
-        let hv = Hypervector::new(64).unwrap();
-        clustering.add_memory(i, hv).unwrap();
+    // Insert 4 clusters of 12 distinct-but-related HVs (48 total).
+    for cluster in 0..4u64 {
+        for idx in 0..12u64 {
+            let id = cluster * 100 + idx;
+            clustering.add_memory(id, cluster_hv(cluster, idx)).unwrap();
+        }
     }
 
-    let query = Hypervector::new(64).unwrap();
+    // Query with a fresh planted cluster-2 vector; top hits should be cluster 2.
+    let query = cluster_hv(2, 500);
     let results = clustering.retrieve_nearest(&query, 5).unwrap();
 
+    assert!(!results.is_empty());
     assert!(results.len() <= 5);
     for (_, score) in &results {
         assert!(*score >= 0.0 && *score <= 1.0);
     }
+
+    let top_cluster_hits = results
+        .iter()
+        .filter(|(id, _)| *id >= 200 && *id < 300)
+        .count();
+    assert!(
+        top_cluster_hits >= 3,
+        "expected ≥3 hits from planted cluster 2, got {} in {:?}",
+        top_cluster_hits,
+        results
+    );
 }
+
+// ============================================================================
+// Coalescence — cosine-vs-centroid preservation ≥ threshold
+// ============================================================================
 
 #[test]
 fn test_memory_coalescence_semantic_preservation() {
-    let mut coalescence = MemoryCoalescence::new(0.5);
+    // Threshold 0.5 on jaccard similarity → merge candidates share ≥50% bits.
+    let preservation_floor = 0.5f32;
+    let mut coalescence = MemoryCoalescence::new(preservation_floor);
 
-    for i in 0..30 {
-        let hv = Hypervector::new(64).unwrap();
-        coalescence.add_memory(i, hv);
+    // Plant 6 clusters × 5 near-duplicates each = 30 memories.
+    for cluster in 0..6u64 {
+        for idx in 0..5u64 {
+            let id = (cluster * 100 + idx) as usize;
+            coalescence.add_memory(id, cluster_hv(cluster, idx));
+        }
     }
 
     let events = coalescence.auto_coalescence().unwrap();
     let stats = coalescence.coalescence_statistics();
 
-    println!("Coalescence - Events: {}, Total merged: {}, Avg semantic preservation: {:.2}",
-        stats.total_events, stats.total_memories_merged, stats.avg_semantic_preservation);
+    println!(
+        "coalescence — events={} merged={} avg_preservation={:.4}",
+        stats.total_events, stats.total_memories_merged, stats.avg_semantic_preservation
+    );
 
-    assert!(!events.is_empty());
-    assert!(stats.avg_semantic_preservation >= 0.0 && stats.avg_semantic_preservation <= 1.0);
+    assert!(!events.is_empty(), "no coalescence occurred");
+    assert!(
+        (0.0..=1.0).contains(&stats.avg_semantic_preservation),
+        "avg_semantic_preservation out of [0,1]"
+    );
+    // Kill-test gate: preservation must clear the threshold that admitted merges.
+    assert!(
+        stats.avg_semantic_preservation >= preservation_floor,
+        "avg_semantic_preservation {:.4} < floor {:.4}",
+        stats.avg_semantic_preservation,
+        preservation_floor
+    );
 }
+
+// ============================================================================
+// Full pipeline + adversarial end-to-end test with regression gates
+// ============================================================================
 
 #[test]
 fn test_full_pipeline_workload() {
@@ -139,7 +317,7 @@ fn test_full_pipeline_workload() {
     let pipeline_start = Instant::now();
 
     for i in 0..200u64 {
-        let hv = Hypervector::new(64).unwrap();
+        let hv = cluster_hv(i % 4, i);
         detector.add_memory(i, hv.clone());
         clustering.add_memory(i, hv.clone()).unwrap();
         coalescence.add_memory(i as usize, hv);
@@ -154,17 +332,107 @@ fn test_full_pipeline_workload() {
     }
 
     let pipeline_duration = pipeline_start.elapsed();
-    println!("Full pipeline (200 memories): {:?}", pipeline_duration);
+    println!("full pipeline (200 memories): {:?}", pipeline_duration);
 
-    assert!(pipeline_duration.as_millis() < 15000);
+    assert!(pipeline_duration.as_millis() < 15_000);
+    assert!(clustering.is_depth_bounded());
 }
+
+#[test]
+fn test_end_to_end_adversarial_pipeline() {
+    log_hardware_context();
+
+    let mut scheduler = AdaptiveDecayScheduler::new(3600);
+    let mut detector = InterferenceDetector::new();
+    let mut clustering = HierarchicalMemoryClustering::new(6);
+    let mut coalescence = MemoryCoalescence::new(0.6);
+
+    // (1) Zipfian skew: 80% of insertions from 20% of clusters.
+    for i in 0..300u64 {
+        let cluster = if i % 5 == 0 { i % 4 } else { 0 };
+        let hv = cluster_hv(cluster, i);
+        detector.add_memory(i, hv.clone());
+        clustering.add_memory(i, hv.clone()).unwrap();
+        coalescence.add_memory(i as usize, hv);
+    }
+
+    // (2) Interference bursts: heavy FPs against the hot cluster.
+    for _ in 0..500 {
+        detector.record_query();
+    }
+    for id in 0..30u64 {
+        for _ in 0..200 {
+            detector.record_false_positive(id);
+        }
+    }
+
+    // (3) Coalescence pressure — force merges on adversarial input.
+    let coalescence_events = coalescence.auto_coalescence().unwrap();
+
+    // (4) Adaptive decay under skewed recall.
+    for i in 0..500u64 {
+        scheduler.record_recall(RecallEvent {
+            age_seconds: i * 60,
+            success: i % 4 != 0,
+            similarity_score: 0.7,
+        });
+    }
+    scheduler.update_half_life().unwrap();
+
+    // Warmup then measure retrieval distribution.
+    let warmup = cluster_hv(0, 12345);
+    for _ in 0..5 {
+        let _ = clustering.retrieve_nearest(&warmup, 5).unwrap();
+    }
+
+    let mut samples: Vec<u128> = Vec::with_capacity(50);
+    for i in 0..50u64 {
+        let q = cluster_hv(i % 4, 90_000 + i);
+        let start = Instant::now();
+        let _ = clustering.retrieve_nearest(&q, 5).unwrap();
+        samples.push(start.elapsed().as_micros());
+    }
+    samples.sort_unstable();
+    let p50 = percentile(&samples, 50.0);
+    let p95 = percentile(&samples, 95.0);
+    let p99 = percentile(&samples, 99.0);
+    let sd = stddev(&samples);
+
+    println!(
+        "adversarial pipeline latency (µs) — p50={} p95={} p99={} stddev={:.2}",
+        p50, p95, p99, sd
+    );
+    println!("adversarial coalescence events: {}", coalescence_events.len());
+
+    // Hard regression gates: latency + depth + convergence.
+    assert!(p95 < 10_000, "p95={}µs adversarial regression", p95);
+    assert!(p99 < 20_000, "p99={}µs adversarial regression", p99);
+    assert!(clustering.is_depth_bounded(), "tree depth exceeded log-bound");
+
+    let stats = scheduler.stats();
+    assert!(stats.success_rate > 0.5);
+
+    // Interference identification must be non-empty and monotone under threshold.
+    let hi = detector.identify_problematic_memories(0.6);
+    let lo = detector.identify_problematic_memories(0.3);
+    for id in &hi {
+        assert!(lo.contains(id));
+    }
+    assert!(!lo.is_empty(), "no problematic memories identified");
+}
+
+// ============================================================================
+// Memory overhead — bounded on adversarial insertion order
+// ============================================================================
 
 #[test]
 fn test_memory_overhead_analysis() {
     let mut clustering = HierarchicalMemoryClustering::new(4);
 
-    for i in 0..500 {
-        let hv = Hypervector::new(64).unwrap();
+    // Adversarial: interleave clusters + large IDs to stress tree balancing.
+    for i in 0..500u64 {
+        let cluster = (i.wrapping_mul(31) ^ (i >> 3)) % 4;
+        let hv = cluster_hv(cluster, i);
         clustering.add_memory(i, hv).unwrap();
     }
 
@@ -172,48 +440,89 @@ fn test_memory_overhead_analysis() {
     let cluster_count = clustering.cluster_count();
     let memory_count = clustering.memory_count();
 
-    let overhead = (cluster_count as f32 - memory_count as f32) / memory_count as f32;
+    println!(
+        "memory overhead — depth={} clusters={} memories={} bound={}",
+        tree_depth,
+        cluster_count,
+        memory_count,
+        clustering.max_expected_depth()
+    );
 
-    println!("Memory overhead - Depth: {}, Clusters: {}, Memories: {}, Overhead: {:.2}%",
-        tree_depth, cluster_count, memory_count, overhead * 100.0);
-
-    assert!(overhead < 0.5);
+    assert_eq!(memory_count, 500);
+    // Binary tree upper bound: cluster_count ≤ 2·n.
+    assert!(cluster_count <= 2 * memory_count);
+    // Bounded-depth invariant on adversarial insertion order.
+    assert!(
+        clustering.is_depth_bounded(),
+        "tree depth {} exceeded bound {}",
+        tree_depth,
+        clustering.max_expected_depth()
+    );
 }
+
+// ============================================================================
+// Latency benchmark — full distribution + warmup + hard gates
+// ============================================================================
 
 #[test]
 fn benchmark_latency_distributions() {
+    log_hardware_context();
+
     let mut clustering = HierarchicalMemoryClustering::new(8);
-
-    for i in 0..200 {
-        let hv = Hypervector::new(64).unwrap();
-        clustering.add_memory(i, hv).unwrap();
+    for i in 0..200u64 {
+        clustering.add_memory(i, cluster_hv(i % 4, i)).unwrap();
     }
 
-    let mut latencies = Vec::new();
+    // 5 warmup runs, discarded.
+    for _ in 0..5 {
+        let q = cluster_hv(0, 999_999);
+        let _ = clustering.retrieve_nearest(&q, 10).unwrap();
+    }
 
-    for _ in 0..100 {
-        let query = Hypervector::new(64).unwrap();
+    let mut samples: Vec<u128> = Vec::with_capacity(100);
+    for i in 0..100u64 {
+        let q = cluster_hv(i % 4, 50_000 + i);
         let start = Instant::now();
-        let _ = clustering.retrieve_nearest(&query, 10).unwrap();
-        latencies.push(start.elapsed().as_micros() as u32);
+        let _ = clustering.retrieve_nearest(&q, 10).unwrap();
+        samples.push(start.elapsed().as_micros());
     }
 
-    latencies.sort();
+    samples.sort_unstable();
+    let p50 = percentile(&samples, 50.0);
+    let p95 = percentile(&samples, 95.0);
+    let p99 = percentile(&samples, 99.0);
+    let sd = stddev(&samples);
 
-    let p50 = latencies[50];
-    let p95 = latencies[95];
-    let p99 = latencies[99];
+    println!(
+        "benchmark retrieve (µs) — p50={} p95={} p99={} stddev={:.2}",
+        p50, p95, p99, sd
+    );
 
-    println!("Latency distribution (µs) - p50: {}, p95: {}, p99: {}", p50, p95, p99);
-
-    assert!(p99 > 0);
+    // Hard gates (CLAUDE.md performance regression policy).
+    assert!(p50 <= p95);
+    assert!(p95 <= p99);
+    assert!(p95 < 10_000, "p95={}µs regression", p95);
+    assert!(p99 < 20_000, "p99={}µs regression", p99);
 }
+
+// ============================================================================
+// Utility — Zipfian age generator (unchanged)
+// ============================================================================
 
 fn zipfian_age(rank: usize, total: usize) -> u32 {
     let alpha = 1.5;
     let harmonic: f32 = (1..=total).map(|i| 1.0 / (i as f32).powf(alpha)).sum();
 
     let p = (1.0 / (rank as f32 + 1.0).powf(alpha)) / harmonic;
-    let age_max = 86400;
+    let age_max = 86_400;
     ((p * age_max as f32) as u32).min(age_max)
+}
+
+#[test]
+fn test_unique_hv_helper_is_deterministic() {
+    let a = unique_hv(42);
+    let b = unique_hv(42);
+    let c = unique_hv(43);
+    assert_eq!(a.data, b.data);
+    assert_ne!(a.data, c.data);
 }

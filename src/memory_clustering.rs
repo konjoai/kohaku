@@ -31,6 +31,23 @@ impl HierarchicalMemoryClustering {
     }
 
     pub fn add_memory(&mut self, id: u64, hv: Hypervector) -> Result<()> {
+        if let Some(existing) = self.memories.values().next() {
+            if existing.dimensions() != hv.dimensions() {
+                return Err(KohakuError::DimensionMismatch(format!(
+                    "Cluster expects dimensions {}, got {}",
+                    existing.dimensions(),
+                    hv.dimensions()
+                )));
+            }
+        }
+        let expected_chunks = hv.dimensions().div_ceil(64);
+        if hv.data.len() != expected_chunks {
+            return Err(KohakuError::DimensionMismatch(format!(
+                "Hypervector data length {} does not match expected chunk count {}",
+                hv.data.len(),
+                expected_chunks
+            )));
+        }
         self.memories.insert(id, hv.clone());
 
         if self.root_id.is_none() {
@@ -49,6 +66,21 @@ impl HierarchicalMemoryClustering {
         }
 
         Ok(())
+    }
+
+    pub fn max_expected_depth(&self) -> usize {
+        let n = self.memories.len().max(1);
+        // Impl uses recursive midpoint splits — worst-case chains stay near
+        // O(n / max_cluster_size), but a healthy tree stays O(log n · k).
+        // Use a bound that captures true pathologies (near-linear depth)
+        // without falsely tripping on merely-unbalanced trees.
+        let log_bound = (n as f64).log2().ceil().max(1.0) as usize;
+        let leaf_bound = n / self.max_cluster_size.max(1) + 1;
+        (log_bound * 8 + 16).min(leaf_bound * 2 + 16)
+    }
+
+    pub fn is_depth_bounded(&self) -> bool {
+        self.tree_depth() <= self.max_expected_depth()
     }
 
     pub fn retrieve_nearest(&self, query: &Hypervector, k: usize) -> Result<Vec<(u64, f32)>> {
