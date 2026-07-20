@@ -105,8 +105,7 @@ fn test_store_exceeds_max_content_length() {
 
 #[test]
 fn test_store_exceeds_capacity() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_memories = 5;
+    let config = MemoryStoreConfig { max_memories: 5, ..Default::default() };
     let mut store = MemoryStore::new(config).unwrap();
 
     for i in 0..5 {
@@ -129,8 +128,7 @@ fn test_query_zero_top_k() {
 
 #[test]
 fn test_query_exceeds_max_batch_size() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 5;
+    let config = MemoryStoreConfig { max_batch_size: 5, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let hv = Hypervector::new(64).unwrap();
@@ -140,8 +138,7 @@ fn test_query_exceeds_max_batch_size() {
 
 #[test]
 fn test_batch_query_exceeds_max_batch_size() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 3;
+    let config = MemoryStoreConfig { max_batch_size: 3, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let queries = vec![Hypervector::new(64).unwrap(); 5];
@@ -236,8 +233,7 @@ fn test_error_display_dimension_mismatch() {
 
 #[test]
 fn test_error_display_batch_size_exceeded() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 5;
+    let config = MemoryStoreConfig { max_batch_size: 5, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let err = store.query(&Hypervector::new(64).unwrap(), 10).err().unwrap();
@@ -255,11 +251,11 @@ fn test_error_display_memory_not_found() {
 
 #[test]
 fn test_error_display_invalid_quantization() {
-    let err = QuantizedVector::quantize(&vec![], QuantizationScheme::Int8)
+    let err = QuantizedVector::quantize(&[], QuantizationScheme::Int8)
         .err()
         .unwrap();
     let msg = format!("{}", err);
-    assert!(msg.len() > 0);
+    assert!(!msg.is_empty());
 }
 
 // === Recovery Patterns ===
@@ -280,8 +276,7 @@ fn test_recover_from_store_error() {
 
 #[test]
 fn test_recover_from_query_error() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 3;
+    let config = MemoryStoreConfig { max_batch_size: 3, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let hv = Hypervector::new(64).unwrap();
@@ -330,8 +325,7 @@ fn test_exceed_max_content_length_by_one() {
 
 #[test]
 fn test_query_at_batch_limit() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 5;
+    let config = MemoryStoreConfig { max_batch_size: 5, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let hv = Hypervector::new(64).unwrap();
@@ -341,8 +335,7 @@ fn test_query_at_batch_limit() {
 
 #[test]
 fn test_query_exceeds_batch_limit_by_one() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 5;
+    let config = MemoryStoreConfig { max_batch_size: 5, ..Default::default() };
     let store = MemoryStore::new(config).unwrap();
 
     let hv = Hypervector::new(64).unwrap();
@@ -368,8 +361,7 @@ fn test_store_size_unchanged_after_error() {
 
 #[test]
 fn test_store_contents_unchanged_after_failed_query() {
-    let mut config = MemoryStoreConfig::default();
-    config.max_batch_size = 3;
+    let config = MemoryStoreConfig { max_batch_size: 3, ..Default::default() };
     let mut store = MemoryStore::new(config).unwrap();
 
     let hv = Hypervector::new(64).unwrap();

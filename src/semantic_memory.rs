@@ -18,7 +18,7 @@ pub struct SemanticMemory {
 impl SemanticMemory {
     pub fn new(dimensions: usize) -> Result<Self> {
         if dimensions == 0 || dimensions < 64 || (dimensions % 64 != 0 && dimensions != 128) {
-            return Err(KohakuError::InvalidDimensions(format!("Invalid dimensions")));
+            return Err(KohakuError::InvalidDimensions("Invalid dimensions".to_string()));
         }
         Ok(SemanticMemory {
             concepts: HashMap::new(),
@@ -29,7 +29,7 @@ impl SemanticMemory {
 
     pub fn register_concept(&mut self, name: String, vector: Hypervector, _confidence: f32) -> Result<usize> {
         if vector.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         let id = self.next_id;
         self.next_id += 1;
@@ -45,7 +45,7 @@ impl SemanticMemory {
 
     pub fn link_concepts(&mut self, c1: usize, c2: usize) -> Result<()> {
         if !self.concepts.contains_key(&c1) || !self.concepts.contains_key(&c2) {
-            return Err(KohakuError::OperationFailed(format!("Concept not found")));
+            return Err(KohakuError::OperationFailed("Concept not found".to_string()));
         }
         if let Some(concept) = self.concepts.get_mut(&c1) {
             if !concept.related.contains(&c2) {
@@ -62,7 +62,7 @@ impl SemanticMemory {
 
     pub fn query_concept(&self, query: &Hypervector) -> Result<Vec<(usize, String, f32)>> {
         if query.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         let mut results: Vec<(usize, String, f32)> = self
             .concepts
@@ -77,14 +77,14 @@ impl SemanticMemory {
 
     pub fn infer_abstract_concept(&self, ids: &[usize]) -> Result<Hypervector> {
         if ids.is_empty() {
-            return Err(KohakuError::OperationFailed(format!("Empty concept list")));
+            return Err(KohakuError::OperationFailed("Empty concept list".to_string()));
         }
         let vectors: Vec<_> = ids
             .iter()
             .filter_map(|id| self.concepts.get(id).map(|c| c.vector.clone()))
             .collect();
         if vectors.is_empty() {
-            return Err(KohakuError::OperationFailed(format!("No valid concepts")));
+            return Err(KohakuError::OperationFailed("No valid concepts".to_string()));
         }
         let mut result = vectors[0].clone();
         for v in &vectors[1..] {
@@ -95,14 +95,14 @@ impl SemanticMemory {
 
     pub fn get_concept_neighbors(&self, id: usize, _depth: usize) -> Result<Vec<usize>> {
         if !self.concepts.contains_key(&id) {
-            return Err(KohakuError::OperationFailed(format!("Concept not found")));
+            return Err(KohakuError::OperationFailed("Concept not found".to_string()));
         }
         if let Some(c) = self.concepts.get(&id) {
             let mut neighbors = vec![id];
             neighbors.extend(&c.related);
             Ok(neighbors)
         } else {
-            Err(KohakuError::OperationFailed(format!("Concept not found")))
+            Err(KohakuError::OperationFailed("Concept not found".to_string()))
         }
     }
 

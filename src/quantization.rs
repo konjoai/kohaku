@@ -243,7 +243,7 @@ mod tests {
         let recovered = qv.dequantize().unwrap();
         assert_eq!(recovered.len(), 4);
         for val in recovered {
-            assert!(val >= 0.4 && val <= 0.6);
+            assert!((0.4..=0.6).contains(&val));
         }
     }
 

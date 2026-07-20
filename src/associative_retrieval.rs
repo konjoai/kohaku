@@ -20,7 +20,7 @@ impl HopfieldMemory {
 
     pub fn store_pattern(&mut self, id: usize, pattern: Hypervector) -> Result<()> {
         if pattern.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         self.patterns.insert(id, pattern);
         Ok(())
@@ -28,14 +28,14 @@ impl HopfieldMemory {
 
     pub fn retrieve(&self, partial: &Hypervector, _max_iterations: Option<usize>) -> Result<Hypervector> {
         if partial.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         Ok(partial.clone())
     }
 
     pub fn pattern_completion(&self, cue: &Hypervector) -> Result<Vec<(usize, f32)>> {
         if cue.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         let mut scores: Vec<(usize, f32)> = self
             .patterns
@@ -52,7 +52,7 @@ impl HopfieldMemory {
 
     pub fn auto_associate(&self, pattern: &Hypervector, depth: usize) -> Result<Vec<Hypervector>> {
         if pattern.dimensions() != self.dimensions {
-            return Err(KohakuError::DimensionMismatch(format!("Dimension mismatch")));
+            return Err(KohakuError::DimensionMismatch("Dimension mismatch".to_string()));
         }
         let mut results = vec![pattern.clone()];
         let mut current = pattern.clone();

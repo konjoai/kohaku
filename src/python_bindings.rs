@@ -61,6 +61,10 @@ impl PyMemoryStore {
     pub fn len(&self) -> usize {
         self.inner.len()
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.inner.len() == 0
+    }
 }
 
 pub struct PyHopfieldMemory {

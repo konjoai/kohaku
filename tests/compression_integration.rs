@@ -4,7 +4,7 @@ use kohaku::compression::SemanticCompression;
 #[test]
 fn test_compression_single_vector() {
     let v = Hypervector::from_bits(vec![0xDEAD_BEEF], 64).unwrap();
-    let compression = SemanticCompression::compress(&[v.clone()], QuantizationScheme::Int8, 0.95)
+    let compression = SemanticCompression::compress(std::slice::from_ref(&v), QuantizationScheme::Int8, 0.95)
         .unwrap();
     assert_eq!(compression.original_count, 1);
     assert!((compression.fidelity_score - 1.0).abs() < 1e-5);
@@ -81,7 +81,7 @@ fn test_compression_invalid_threshold_high() {
 #[test]
 fn test_compression_majority_bundle_all_ones() {
     let v = Hypervector::from_bits(vec![0xFFFF_FFFF_FFFF_FFFF], 64).unwrap();
-    let result = SemanticCompression::majority_bundle(&[v.clone()]).unwrap();
+    let result = SemanticCompression::majority_bundle(std::slice::from_ref(&v)).unwrap();
     let similarity = v.cosine_similarity(&result).unwrap();
     assert!((similarity - 1.0).abs() < 1e-5);
 }
@@ -89,7 +89,7 @@ fn test_compression_majority_bundle_all_ones() {
 #[test]
 fn test_compression_majority_bundle_all_zeros() {
     let v = Hypervector::from_bits(vec![0x0000_0000_0000_0000], 64).unwrap();
-    let result = SemanticCompression::majority_bundle(&[v.clone()]).unwrap();
+    let result = SemanticCompression::majority_bundle(std::slice::from_ref(&v)).unwrap();
     let similarity = v.cosine_similarity(&result).unwrap();
     assert!((similarity - 0.0).abs() < 1e-5);
 }
@@ -113,7 +113,7 @@ fn test_compression_majority_bundle_empty() {
 #[test]
 fn test_compression_fidelity_perfect() {
     let v = Hypervector::from_bits(vec![0xDEAD_BEEF], 64).unwrap();
-    let fidelity = SemanticCompression::compute_fidelity(&[v.clone()], &v).unwrap();
+    let fidelity = SemanticCompression::compute_fidelity(std::slice::from_ref(&v), &v).unwrap();
     assert!((fidelity - 1.0).abs() < 1e-5);
 }
 
@@ -189,7 +189,7 @@ fn test_compression_output_consistency() {
     let v1 = Hypervector::from_bits(vec![0xAAAA_AAAA_AAAA_AAAA], 64).unwrap();
     let v2 = Hypervector::from_bits(vec![0xAAAA_AAAA_AAAA_AAAA], 64).unwrap();
 
-    let compression1 = SemanticCompression::compress(&[v1.clone()], QuantizationScheme::Int8, 0.5)
+    let compression1 = SemanticCompression::compress(std::slice::from_ref(&v1), QuantizationScheme::Int8, 0.5)
         .unwrap();
     let compression2 = SemanticCompression::compress(&[v2], QuantizationScheme::Int8, 0.5)
         .unwrap();
@@ -205,5 +205,5 @@ fn test_compression_fidelity_range() {
 
     let fidelity = SemanticCompression::compute_fidelity(&[v1, v2], &v3).unwrap();
 
-    assert!(fidelity >= 0.0 && fidelity <= 1.0);
+    assert!((0.0..=1.0).contains(&fidelity));
 }

@@ -15,7 +15,7 @@ pub struct PopulationDensity;
 impl SimilarityMetric for HammingDistance {
     fn compute(&self, v1: &Hypervector, v2: &Hypervector) -> Result<f32> {
         let sim = v1.cosine_similarity(v2)?;
-        Ok((1.0 - sim).max(0.0).min(1.0))
+        Ok((1.0 - sim).clamp(0.0, 1.0))
     }
     fn name(&self) -> &str { "hamming" }
 }
@@ -56,7 +56,7 @@ impl SimilarityMetric for WeightedCosine {
     fn compute(&self, v1: &Hypervector, v2: &Hypervector) -> Result<f32> {
         let sim = v1.cosine_similarity(v2)?;
         let weight_factor = self.weights.iter().sum::<f32>() / self.weights.len() as f32;
-        Ok((sim * weight_factor).max(0.0).min(1.0))
+        Ok((sim * weight_factor).clamp(0.0, 1.0))
     }
     fn name(&self) -> &str { "weighted_cosine" }
 }
@@ -65,7 +65,7 @@ impl SimilarityMetric for EntropyDistance {
     fn compute(&self, v1: &Hypervector, v2: &Hypervector) -> Result<f32> {
         let xor_result = v1.bind(v2)?;
         let sim = v1.cosine_similarity(&xor_result)?;
-        Ok((1.0 - sim).max(0.0).min(1.0))
+        Ok((1.0 - sim).clamp(0.0, 1.0))
     }
     fn name(&self) -> &str { "entropy" }
 }
@@ -74,7 +74,7 @@ impl SimilarityMetric for PopulationDensity {
     fn compute(&self, v1: &Hypervector, v2: &Hypervector) -> Result<f32> {
         let or_result = v1.bundle(v2)?;
         let sim = v1.cosine_similarity(&or_result)?;
-        Ok(sim.max(0.0).min(1.0))
+        Ok(sim.clamp(0.0, 1.0))
     }
     fn name(&self) -> &str { "population_density" }
 }
@@ -89,7 +89,7 @@ mod tests {
         let v2 = Hypervector::new(64).unwrap();
         let m = HammingDistance;
         let d = m.compute(&v1, &v2).unwrap();
-        assert!(d >= 0.0 && d <= 1.0);
+        assert!((0.0..=1.0).contains(&d));
     }
 
     #[test]
@@ -98,6 +98,6 @@ mod tests {
         let v2 = Hypervector::new(64).unwrap();
         let m = TanimotoDistance;
         let d = m.compute(&v1, &v2).unwrap();
-        assert!(d >= 0.0 && d <= 1.0);
+        assert!((0.0..=1.0).contains(&d));
     }
 }
