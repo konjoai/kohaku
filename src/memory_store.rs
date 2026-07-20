@@ -28,6 +28,7 @@ pub struct Memory {
     pub content: String,
 }
 
+#[derive(Debug, Clone)]
 pub struct MemoryStore {
     config: MemoryStoreConfig,
     memories: HashMap<usize, Memory>,

@@ -1,6 +1,7 @@
 pub mod hypervector;
 pub mod quantization;
 pub mod memory_store;
+pub mod compression;
 pub mod prelude;
 pub mod associative_retrieval;
 pub mod memory_decay;
@@ -11,6 +12,7 @@ pub mod python_bindings;
 pub use hypervector::Hypervector;
 pub use quantization::{QuantizationScheme, QuantizedVector};
 pub use memory_store::{MemoryStore, MemoryStoreConfig};
+pub use compression::SemanticCompression;
 pub use associative_retrieval::HopfieldMemory;
 pub use memory_decay::{TimestampedMemory, MemoryConsolidator};
 pub use similarity_functions::{SimilarityMetric, HammingDistance, TanimotoDistance, SorensenDistance, WeightedCosine, EntropyDistance, PopulationDensity};

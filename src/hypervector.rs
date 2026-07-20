@@ -23,8 +23,8 @@ pub type Result<T> = std::result::Result<T, KohakuError>;
 
 #[derive(Debug, Clone)]
 pub struct Hypervector {
-    data: Vec<u64>,
-    dimensions: usize,
+    pub data: Vec<u64>,
+    pub dimensions: usize,
 }
 
 impl Hypervector {
@@ -35,7 +35,7 @@ impl Hypervector {
             ));
         }
 
-        let chunks = (dimensions + 63) / 64;
+        let chunks = dimensions.div_ceil(64);
         Ok(Hypervector {
             data: vec![0; chunks],
             dimensions,
@@ -49,10 +49,10 @@ impl Hypervector {
             ));
         }
 
-        let required_chunks = (dimensions + 63) / 64;
+        let required_chunks = dimensions.div_ceil(64);
         if bits.len() != required_chunks {
             return Err(KohakuError::InvalidDimensions(
-                format!("Bit vector length mismatch"),
+                "Bit vector length mismatch".to_string(),
             ));
         }
 

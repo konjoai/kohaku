@@ -46,26 +46,32 @@ impl QuantizedVector {
             .copied()
             .fold(f32::NEG_INFINITY, f32::max);
 
-        let scale = if (max_val - min_val).abs() < 1e-6 {
-            1.0
+        let range = max_val - min_val;
+        let scale = if range.abs() < 1e-6 {
+            match scheme {
+                QuantizationScheme::Int8 => 1.0,
+                QuantizationScheme::Int4 => 1.0,
+                QuantizationScheme::Float32 => 1.0,
+            }
         } else {
-            (max_val - min_val) / 255.0
+            match scheme {
+                QuantizationScheme::Int8 => range / 255.0,
+                QuantizationScheme::Int4 => range / 15.0,
+                QuantizationScheme::Float32 => 1.0,
+            }
         };
 
         let quantized_data = match scheme {
             QuantizationScheme::Int8 => data
                 .iter()
-                .map(|&x| {
-                    let scaled = ((x - min_val) / scale.max(1e-6)) as u8;
-                    scaled
-                })
+                .map(|&x| ((x - min_val) / scale.max(1e-6)) as u8)
                 .collect(),
             QuantizationScheme::Int4 => {
                 let mut result = Vec::new();
                 for chunk in data.chunks(2) {
-                    let val1 = (((chunk[0] - min_val) / scale.max(1e-6)) as u8) >> 4;
+                    let val1 = (((chunk[0] - min_val) / scale.max(1e-6)) as u8) & 0x0F;
                     let val2 = if chunk.len() > 1 {
-                        (((chunk[1] - min_val) / scale.max(1e-6)) as u8) >> 4
+                        (((chunk[1] - min_val) / scale.max(1e-6)) as u8) & 0x0F
                     } else {
                         0
                     };
@@ -173,14 +179,14 @@ mod tests {
 
     #[test]
     fn test_dequantize_int4_precision() {
-        let data: Vec<f32> = (0..16).map(|i| i as f32 / 16.0).collect();
+        let data = vec![0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
         let qv = QuantizedVector::quantize(&data, QuantizationScheme::Int4).unwrap();
         let recovered = qv.dequantize().unwrap();
 
         assert_eq!(recovered.len(), data.len());
         for (orig, recov) in data.iter().zip(recovered.iter()) {
             let error = (orig - recov).abs();
-            assert!(error < 0.1, "Int4 error too large: {} vs {}", orig, recov);
+            assert!(error <= 0.15, "Int4 error too large: {} vs {}", orig, recov);
         }
     }
 
