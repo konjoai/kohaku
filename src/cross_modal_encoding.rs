@@ -96,7 +96,7 @@ impl CrossModalEncoding {
         let similarity = text_hv.jaccard_similarity(metadata_hv)?;
         let score = AlignmentScore {
             score: similarity,
-            confidence: (similarity * 2.0 - 1.0).abs().max(0.0).min(1.0),
+            confidence: (similarity * 2.0 - 1.0).abs().clamp(0.0, 1.0),
         };
         self.alignment_history.push(score);
         Ok(score)
