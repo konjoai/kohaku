@@ -25,15 +25,12 @@ pub struct SelectivePersistence {
 
 impl SelectivePersistence {
     pub fn new(strategy: PersistenceStrategy) -> Result<Self> {
-        match strategy {
-            PersistenceStrategy::ThresholdBased(threshold) => {
-                if !(0.0..=1.0).contains(&threshold) || threshold.is_nan() || threshold.is_infinite() {
-                    return Err(KohakuError::InvalidDimensions(
-                        format!("Threshold must be in [0.0, 1.0], got {}", threshold)
-                    ));
-                }
+        if let PersistenceStrategy::ThresholdBased(threshold) = strategy {
+            if !(0.0..=1.0).contains(&threshold) || threshold.is_nan() || threshold.is_infinite() {
+                return Err(KohakuError::InvalidDimensions(
+                    format!("Threshold must be in [0.0, 1.0], got {}", threshold)
+                ));
             }
-            _ => {}
         }
 
         Ok(SelectivePersistence {
