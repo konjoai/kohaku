@@ -584,7 +584,7 @@ fn test_cross_modal_encoding_multimodal_pipeline() {
 
 #[test]
 fn test_query_refinement_convergence() {
-    let mut qr = QueryRefinement::new(20, 0.1);
+    let mut qr = QueryRefinement::new(20);
 
     let query = cluster_hv(0, 1000);
     let failed_results: Vec<Hypervector> = (0..5)
@@ -607,7 +607,7 @@ fn test_query_refinement_convergence() {
 
 #[test]
 fn test_query_refinement_iterative_improvement() {
-    let mut qr = QueryRefinement::new(15, 0.15);
+    let mut qr = QueryRefinement::new(15);
     qr.set_convergence_threshold(0.02);
 
     let base_query = cluster_hv(0, 100);
@@ -628,7 +628,7 @@ fn test_query_refinement_iterative_improvement() {
 
 #[test]
 fn test_query_refinement_empty_failed_results() {
-    let mut qr = QueryRefinement::new(10, 0.1);
+    let mut qr = QueryRefinement::new(10);
     let query = cluster_hv(0, 100);
 
     let refined = qr.refine_query(query.clone(), &[]).unwrap();
@@ -764,7 +764,7 @@ fn test_phase2_full_pipeline_integration() {
 #[test]
 fn test_phase2_adversarial_workload() {
     let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6));
-    let mut query_refiner = QueryRefinement::new(15, 0.12);
+    let mut query_refiner = QueryRefinement::new(15);
     let mut clustering = HierarchicalMemoryClustering::new(6);
 
     for i in 0..200u64 {
