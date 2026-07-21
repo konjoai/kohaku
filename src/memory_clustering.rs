@@ -261,21 +261,20 @@ impl HierarchicalMemoryClustering {
         Ok(())
     }
 
-    fn compute_depth(&self, node_id: usize) -> usize {
-        if let Some(node) = self.nodes.get(&node_id) {
-            if node.children.is_empty() {
-                1
-            } else {
-                1 + node
-                    .children
-                    .iter()
-                    .map(|&child_id| self.compute_depth(child_id))
-                    .max()
-                    .unwrap_or(0)
+    fn compute_depth(&self, root_id: usize) -> usize {
+        let mut max_depth = 0;
+        let mut stack = vec![(root_id, 1)];
+
+        while let Some((node_id, depth)) = stack.pop() {
+            max_depth = max_depth.max(depth);
+            if let Some(node) = self.nodes.get(&node_id) {
+                for &child_id in &node.children {
+                    stack.push((child_id, depth + 1));
+                }
             }
-        } else {
-            0
         }
+
+        max_depth
     }
 }
 
