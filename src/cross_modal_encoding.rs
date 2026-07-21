@@ -20,20 +20,41 @@ pub struct CrossModalEncoding {
 }
 
 impl CrossModalEncoding {
-    pub fn new(embedding_dim: usize) -> Self {
-        CrossModalEncoding {
+    pub fn new(embedding_dim: usize) -> Result<Self> {
+        if embedding_dim == 0 || embedding_dim > 65536 {
+            return Err(KohakuError::InvalidDimensions(
+                format!("Embedding dimension must be in [1, 65536], got {}", embedding_dim)
+            ));
+        }
+        Ok(CrossModalEncoding {
             projections: HashMap::new(),
             embedding_dim,
             alignment_history: Vec::new(),
-        }
+        })
     }
 
     pub fn register_modality(&mut self, modality: String, projection: Vec<Vec<f32>>) -> Result<()> {
-        if projection.is_empty() || projection[0].len() != self.embedding_dim {
+        if projection.is_empty() {
             return Err(KohakuError::InvalidDimensions(
-                "Invalid projection dimensions".to_string(),
+                "Projection matrix cannot be empty".to_string(),
             ));
         }
+
+        let expected_rows = self.embedding_dim;
+        if projection.len() != expected_rows {
+            return Err(KohakuError::InvalidDimensions(
+                format!("Expected {} rows, got {}", expected_rows, projection.len())
+            ));
+        }
+
+        for (i, row) in projection.iter().enumerate() {
+            if row.len() != self.embedding_dim {
+                return Err(KohakuError::InvalidDimensions(
+                    format!("Row {} has {} columns, expected {}", i, row.len(), self.embedding_dim)
+                ));
+            }
+        }
+
         self.projections.insert(
             modality.clone(),
             ModalityProjection {
@@ -112,32 +133,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_new() {
-        let cme = CrossModalEncoding::new(768);
+    fn test_new() -> Result<()> {
+        let cme = CrossModalEncoding::new(768)?;
         assert_eq!(cme.embedding_dim, 768);
+        Ok(())
     }
 
     #[test]
-    fn test_register_modality() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_register_modality() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let projection = vec![vec![0.1; 768]; 768];
         assert!(cme.register_modality("text".to_string(), projection).is_ok());
+        Ok(())
     }
 
     #[test]
-    fn test_encode_text() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_encode_text() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let projection = vec![vec![0.1; 768]; 768];
         cme.register_modality("text".to_string(), projection).unwrap();
 
         let embedding = vec![0.5; 768];
         let result = cme.encode_text(&embedding);
         assert!(result.is_ok());
+        Ok(())
     }
 
     #[test]
     fn test_alignment_score() -> Result<()> {
-        let mut cme = CrossModalEncoding::new(768);
+        let mut cme = CrossModalEncoding::new(768)?;
         let hv1 = Hypervector::new(128)?;
         let hv2 = Hypervector::new(128)?;
 
@@ -149,7 +173,7 @@ mod tests {
 
     #[test]
     fn test_alignment_history() -> Result<()> {
-        let mut cme = CrossModalEncoding::new(768);
+        let mut cme = CrossModalEncoding::new(768)?;
         let hv1 = Hypervector::new(128)?;
         let hv2 = Hypervector::new(128)?;
 
@@ -161,50 +185,55 @@ mod tests {
     }
 
     #[test]
-    fn test_invalid_projection_dims() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_invalid_projection_dims() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let bad_projection = vec![vec![0.1; 512]; 768];
         let result = cme.register_modality("text".to_string(), bad_projection);
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn test_modality_not_registered() {
-        let cme = CrossModalEncoding::new(768);
+    fn test_modality_not_registered() -> Result<()> {
+        let cme = CrossModalEncoding::new(768)?;
         let embedding = vec![0.5; 768];
         let result = cme.encode_text(&embedding);
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn test_embedding_dimension_mismatch() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_embedding_dimension_mismatch() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let projection = vec![vec![0.1; 768]; 768];
         cme.register_modality("text".to_string(), projection).unwrap();
 
         let embedding = vec![0.5; 512];
         let result = cme.encode_text(&embedding);
         assert!(result.is_err());
+        Ok(())
     }
 
     #[test]
-    fn test_normalization() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_normalization() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let projection = vec![vec![0.001; 768]; 768];
         cme.register_modality("text".to_string(), projection).unwrap();
 
         let embedding = vec![1.0; 768];
         let result = cme.encode_text(&embedding);
         assert!(result.is_ok());
+        Ok(())
     }
 
     #[test]
-    fn test_multiple_modalities() {
-        let mut cme = CrossModalEncoding::new(768);
+    fn test_multiple_modalities() -> Result<()> {
+        let mut cme = CrossModalEncoding::new(768)?;
         let projection1 = vec![vec![0.1; 768]; 768];
         let projection2 = vec![vec![0.2; 768]; 768];
 
         assert!(cme.register_modality("text".to_string(), projection1).is_ok());
         assert!(cme.register_modality("metadata".to_string(), projection2).is_ok());
+        Ok(())
     }
 }

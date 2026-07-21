@@ -144,7 +144,9 @@ impl HierarchicalMemoryClustering {
                 let mut best_id = children_copy[0];
 
                 for &child_id in &children_copy {
-                    let child = self.nodes.get(&child_id).unwrap();
+                    let child = self.nodes.get(&child_id).ok_or_else(|| {
+                        KohakuError::OperationFailed(format!("Child node {} not found", child_id))
+                    })?;
                     let sim = hv.jaccard_similarity(&child.centroid).unwrap_or(0.0);
                     let dist = 1.0 - sim;
                     if dist < best_dist {
@@ -183,12 +185,16 @@ impl HierarchicalMemoryClustering {
         let right_child_id = self.next_node_id;
         self.next_node_id += 1;
 
+        let parent_depth = self.nodes.get(&node_id)
+            .ok_or_else(|| KohakuError::OperationFailed("Parent node not found".to_string()))?
+            .depth;
+
         let left_node = ClusterNode {
             id: left_child_id,
             centroid: left_centroid,
             children: Vec::new(),
             memory_ids: left_ids.to_vec(),
-            depth: self.nodes.get(&node_id).unwrap().depth + 1,
+            depth: parent_depth + 1,
         };
 
         let right_node = ClusterNode {
@@ -196,13 +202,14 @@ impl HierarchicalMemoryClustering {
             centroid: right_centroid,
             children: Vec::new(),
             memory_ids: right_ids.to_vec(),
-            depth: self.nodes.get(&node_id).unwrap().depth + 1,
+            depth: parent_depth + 1,
         };
 
         self.nodes.insert(left_child_id, left_node);
         self.nodes.insert(right_child_id, right_node);
 
-        let node = self.nodes.get_mut(&node_id).unwrap();
+        let node = self.nodes.get_mut(&node_id)
+            .ok_or_else(|| KohakuError::OperationFailed("Node not found after insert".to_string()))?;
         node.children.push(left_child_id);
         node.children.push(right_child_id);
         node.memory_ids.clear();
@@ -246,7 +253,9 @@ impl HierarchicalMemoryClustering {
 
         if !node.memory_ids.is_empty() {
             let centroid = self.compute_centroid(&node.memory_ids)?;
-            self.nodes.get_mut(&node_id).unwrap().centroid = centroid;
+            self.nodes.get_mut(&node_id)
+                .ok_or_else(|| KohakuError::OperationFailed("Node not found".to_string()))?
+                .centroid = centroid;
         }
 
         Ok(())

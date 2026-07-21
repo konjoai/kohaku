@@ -1,4 +1,4 @@
-use crate::hypervector::{Hypervector, Result};
+use crate::hypervector::{Hypervector, Result, KohakuError};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,13 +24,24 @@ pub struct SelectivePersistence {
 }
 
 impl SelectivePersistence {
-    pub fn new(strategy: PersistenceStrategy) -> Self {
-        SelectivePersistence {
+    pub fn new(strategy: PersistenceStrategy) -> Result<Self> {
+        match strategy {
+            PersistenceStrategy::ThresholdBased(threshold) => {
+                if !(0.0..=1.0).contains(&threshold) || threshold.is_nan() || threshold.is_infinite() {
+                    return Err(KohakuError::InvalidDimensions(
+                        format!("Threshold must be in [0.0, 1.0], got {}", threshold)
+                    ));
+                }
+            }
+            _ => {}
+        }
+
+        Ok(SelectivePersistence {
             strategy,
             stored_memories: HashMap::new(),
             novelty_scores: Vec::new(),
             access_counts: HashMap::new(),
-        }
+        })
     }
 
     pub fn compute_novelty(&self, hv: &Hypervector) -> Result<f32> {
@@ -119,7 +130,7 @@ mod tests {
 
     #[test]
     fn test_store_all_strategy() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
         let hv = Hypervector::new(128)?;
 
         assert!(sp.persist(1, hv)?);
@@ -129,7 +140,7 @@ mod tests {
 
     #[test]
     fn test_compress_all_strategy() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::CompressAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::CompressAll)?;
         let hv = Hypervector::new(128)?;
 
         assert!(!sp.persist(1, hv)?);
@@ -139,7 +150,7 @@ mod tests {
 
     #[test]
     fn test_threshold_based_strategy() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5));
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5))?;
         let hv1 = Hypervector::new(128)?;
         let hv2 = Hypervector::new(128)?;
 
@@ -152,7 +163,7 @@ mod tests {
 
     #[test]
     fn test_novelty_computation() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
         let hv1 = Hypervector::new(128)?;
 
         sp.persist(1, hv1.clone())?;
@@ -164,7 +175,7 @@ mod tests {
 
     #[test]
     fn test_novelty_high_for_new_memory() -> Result<()> {
-        let sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
         let hv = Hypervector::new(128)?;
 
         let novelty = sp.compute_novelty(&hv)?;
@@ -174,7 +185,7 @@ mod tests {
 
     #[test]
     fn test_metrics() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
 
         for i in 0..10 {
             let hv = Hypervector::new(128)?;
@@ -190,7 +201,7 @@ mod tests {
 
     #[test]
     fn test_record_access() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
         let hv = Hypervector::new(128)?;
 
         sp.persist(1, hv)?;
@@ -200,7 +211,7 @@ mod tests {
 
     #[test]
     fn test_set_strategy() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
         sp.set_strategy(PersistenceStrategy::CompressAll);
 
         let hv = Hypervector::new(128)?;
@@ -212,8 +223,8 @@ mod tests {
     fn test_strategy_comparison() -> Result<()> {
         let hv = Hypervector::new(128)?;
 
-        let mut sp1 = SelectivePersistence::new(PersistenceStrategy::StoreAll);
-        let mut sp2 = SelectivePersistence::new(PersistenceStrategy::CompressAll);
+        let mut sp1 = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
+        let mut sp2 = SelectivePersistence::new(PersistenceStrategy::CompressAll)?;
 
         let r1 = sp1.persist(1, hv.clone())?;
         let r2 = sp2.persist(1, hv)?;
@@ -225,7 +236,7 @@ mod tests {
 
     #[test]
     fn test_avg_novelty_score() -> Result<()> {
-        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+        let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll)?;
 
         for i in 0..5 {
             let hv = Hypervector::new(128)?;

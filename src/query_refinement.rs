@@ -134,7 +134,9 @@ impl QueryRefinement {
         };
 
         let improvement = if steps.len() > 1 {
-            (steps.last().unwrap().recall_rate - steps.first().unwrap().recall_rate).max(0.0)
+            let first_recall = steps.first().map(|s| s.recall_rate).unwrap_or(0.0);
+            let last_recall = steps.last().map(|s| s.recall_rate).unwrap_or(0.0);
+            (last_recall - first_recall).max(0.0)
         } else {
             0.0
         };

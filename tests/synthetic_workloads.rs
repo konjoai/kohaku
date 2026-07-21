@@ -534,7 +534,7 @@ fn test_unique_hv_helper_is_deterministic() {
 
 #[test]
 fn test_cross_modal_encoding_alignment() {
-    let mut cme = CrossModalEncoding::new(128);
+    let mut cme = CrossModalEncoding::new(128).unwrap();
 
     let text_proj = (0..128).map(|_| vec![0.01; 128]).collect::<Vec<_>>();
     let metadata_proj = (0..128).map(|_| vec![0.02; 128]).collect::<Vec<_>>();
@@ -555,7 +555,7 @@ fn test_cross_modal_encoding_alignment() {
 
 #[test]
 fn test_cross_modal_encoding_multimodal_pipeline() {
-    let mut cme = CrossModalEncoding::new(256);
+    let mut cme = CrossModalEncoding::new(256).unwrap();
 
     let proj1 = (0..256).map(|i| vec![0.001 * ((i + 1) as f32); 256]).collect::<Vec<_>>();
     let proj2 = (0..256).map(|i| vec![0.002 * ((i + 1) as f32); 256]).collect::<Vec<_>>();
@@ -584,7 +584,7 @@ fn test_cross_modal_encoding_multimodal_pipeline() {
 
 #[test]
 fn test_query_refinement_convergence() {
-    let mut qr = QueryRefinement::new(20, 0.1);
+    let mut qr = QueryRefinement::new(20);
 
     let query = cluster_hv(0, 1000);
     let failed_results: Vec<Hypervector> = (0..5)
@@ -607,7 +607,7 @@ fn test_query_refinement_convergence() {
 
 #[test]
 fn test_query_refinement_iterative_improvement() {
-    let mut qr = QueryRefinement::new(15, 0.15);
+    let mut qr = QueryRefinement::new(15);
     qr.set_convergence_threshold(0.02);
 
     let base_query = cluster_hv(0, 100);
@@ -628,7 +628,7 @@ fn test_query_refinement_iterative_improvement() {
 
 #[test]
 fn test_query_refinement_empty_failed_results() {
-    let mut qr = QueryRefinement::new(10, 0.1);
+    let mut qr = QueryRefinement::new(10);
     let query = cluster_hv(0, 100);
 
     let refined = qr.refine_query(query.clone(), &[]).unwrap();
@@ -644,9 +644,9 @@ fn test_query_refinement_empty_failed_results() {
 
 #[test]
 fn test_selective_persistence_strategy_comparison() {
-    let mut sp_all = SelectivePersistence::new(PersistenceStrategy::StoreAll);
-    let mut sp_compress = SelectivePersistence::new(PersistenceStrategy::CompressAll);
-    let mut sp_threshold = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6));
+    let mut sp_all = SelectivePersistence::new(PersistenceStrategy::StoreAll).unwrap();
+    let mut sp_compress = SelectivePersistence::new(PersistenceStrategy::CompressAll).unwrap();
+    let mut sp_threshold = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6)).unwrap();
 
     for i in 0..50u64 {
         let hv = cluster_hv(i % 4, i);
@@ -675,7 +675,7 @@ fn test_selective_persistence_strategy_comparison() {
 
 #[test]
 fn test_selective_persistence_novelty_tracking() {
-    let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5));
+    let mut sp = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5)).unwrap();
 
     for i in 0..20u64 {
         let hv = cluster_hv(i % 3, i);
@@ -689,7 +689,7 @@ fn test_selective_persistence_novelty_tracking() {
 
 #[test]
 fn test_selective_persistence_access_tracking() {
-    let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll);
+    let mut sp = SelectivePersistence::new(PersistenceStrategy::StoreAll).unwrap();
 
     for i in 0..10u64 {
         let hv = cluster_hv(0, i);
@@ -716,8 +716,8 @@ fn test_phase2_full_pipeline_integration() {
     let mut detector = InterferenceDetector::new();
     let mut clustering = HierarchicalMemoryClustering::new(8);
     let mut coalescence = MemoryCoalescence::new(0.65);
-    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5));
-    let mut cme = CrossModalEncoding::new(128);
+    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.5)).unwrap();
+    let mut cme = CrossModalEncoding::new(128).unwrap();
 
     let text_proj = (0..128).map(|_| vec![0.01; 128]).collect::<Vec<_>>();
     cme.register_modality("text".to_string(), text_proj).unwrap();
@@ -763,8 +763,8 @@ fn test_phase2_full_pipeline_integration() {
 
 #[test]
 fn test_phase2_adversarial_workload() {
-    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6));
-    let mut query_refiner = QueryRefinement::new(15, 0.12);
+    let mut persistence = SelectivePersistence::new(PersistenceStrategy::ThresholdBased(0.6)).unwrap();
+    let mut query_refiner = QueryRefinement::new(15);
     let mut clustering = HierarchicalMemoryClustering::new(6);
 
     for i in 0..200u64 {
