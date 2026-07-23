@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn test_merge_vectors() {
-        let mut sc = StreamingCoalescence::new(8, 0.5).unwrap();
+        let sc = StreamingCoalescence::new(8, 0.5).unwrap();
         let hv1 = test_hv(0x00FF, 64);
         let hv2 = test_hv(0xFF00, 64);
 
@@ -298,7 +298,7 @@ mod tests {
 
         let _ = sc.flush();
         let history = sc.updates_history();
-        assert!(history.len() >= 0);
+        assert!(!history.is_empty());
     }
 
     #[test]
