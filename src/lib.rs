@@ -38,3 +38,8 @@ pub use memory_coalescence::{MemoryCoalescence, CoalescenceEvent, CoalescenceSta
 pub use cross_modal_encoding::{CrossModalEncoding, ModalityProjection, AlignmentScore};
 pub use selective_persistence::{SelectivePersistence, PersistenceStrategy, StorageMetrics};
 pub use query_refinement::{QueryRefinement, RefinementStep, RefinementStats};
+pub mod multilevel_refinement;
+pub mod rl_scheduler;
+
+pub use multilevel_refinement::{MultilevelRefinement, RefinementMetrics, HierarchicalRecallStats};
+pub use rl_scheduler::{RLScheduler, Episode, PolicyUpdate, ConvergenceStats};

@@ -90,12 +90,12 @@ impl RLScheduler {
             ));
         }
 
-        let normalized_recall = recall.max(0.0).min(1.0);
+        let normalized_recall = recall.clamp(0.0, 1.0);
         let normalized_latency = 1.0 - (latency_ms / 1000.0).min(1.0);
         let normalized_memory = 1.0 - (memory_mb / 1024.0).min(1.0);
 
         let reward = 0.5 * normalized_recall + 0.3 * normalized_latency + 0.2 * normalized_memory;
-        Ok(reward.max(0.0).min(1.0))
+        Ok(reward.clamp(0.0, 1.0))
     }
 
     pub fn record_episode(&mut self, recall: f32, latency_ms: f32, memory_mb: f32) -> Result<PolicyUpdate> {

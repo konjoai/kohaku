@@ -105,7 +105,7 @@ impl MultilevelRefinement {
             };
 
             let metrics = RefinementMetrics {
-                iteration: iteration as u32,
+                iteration,
                 cluster_similarity: cluster_sim,
                 recall_improvement: improvement,
                 expansion_threshold_confidence: 1.0 - proximity,
@@ -146,7 +146,7 @@ impl MultilevelRefinement {
         Ok(total_similarity / candidates.len() as f32)
     }
 
-    fn compute_cluster_similarity(&self, query: &Hypervector, candidates: &[Hypervector]) -> Result<f32> {
+    fn compute_cluster_similarity(&self, _query: &Hypervector, candidates: &[Hypervector]) -> Result<f32> {
         if candidates.len() < 2 {
             return Ok(1.0);
         }
