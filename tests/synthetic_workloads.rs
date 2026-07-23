@@ -563,7 +563,7 @@ fn test_cross_modal_encoding_multimodal_pipeline() {
     cme.register_modality("text".to_string(), proj1).unwrap();
     cme.register_modality("metadata".to_string(), proj2).unwrap();
 
-    let embeddings = vec![
+    let embeddings = [
         vec![0.3; 256],
         vec![0.5; 256],
     ];

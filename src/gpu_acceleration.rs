@@ -311,8 +311,8 @@ mod tests {
         let query = test_hv(0xFFFF, 64);
         let hv = test_hv(0xFFFF, 64);
 
-        let cos_result = acc.cosine_similarity_batch(&query, &[hv.clone()]);
-        let ham_result = acc.hamming_distance_batch(&query, &[hv.clone()]);
+        let cos_result = acc.cosine_similarity_batch(&query, std::slice::from_ref(&hv));
+        let ham_result = acc.hamming_distance_batch(&query, std::slice::from_ref(&hv));
         let jac_result = acc.jaccard_similarity_batch(&query, &[hv]);
 
         assert_eq!(cos_result.len(), 1);
@@ -339,11 +339,11 @@ mod tests {
         assert_eq!(jac_results.len(), 3);
 
         for &score in &cos_results {
-            assert!(score >= 0.0 && score <= 1.0);
+            assert!((0.0..=1.0).contains(&score));
         }
 
         for &score in &jac_results {
-            assert!(score >= 0.0 && score <= 1.0);
+            assert!((0.0..=1.0).contains(&score));
         }
     }
 }

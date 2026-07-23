@@ -314,6 +314,6 @@ mod tests {
         al.record_query_outcome(true, -0.5, 0.3);
 
         let recent = al.recent_average_recall();
-        assert!(recent >= 0.0 && recent <= 1.0);
+        assert!((0.0..=1.0).contains(&recent));
     }
 }
