@@ -9,7 +9,7 @@ pub struct HopfieldMemory {
 
 impl HopfieldMemory {
     pub fn new(dimensions: usize) -> Result<Self> {
-        if dimensions == 0 || dimensions < 64 || (dimensions % 64 != 0 && dimensions != 128) {
+        if dimensions == 0 || dimensions < 64 || (!dimensions.is_multiple_of(64) && dimensions != 128) {
             return Err(KohakuError::InvalidDimensions(format!("Invalid dimensions: {}", dimensions)));
         }
         Ok(HopfieldMemory {
